@@ -449,8 +449,7 @@ public class GridVisibleRangeSupport_Test {
 	 * shell was 264x223, narrower than the 360-pixel Grid ("screen capture is clipped by Shell"). The
 	 * same 54 grid test classes, in the same order, had passed in run 46229275170; only the modules
 	 * that ran earlier differed. computeTrim adds the same cached trim that setSize subtracts, so the
-	 * client area comes out as asked whatever is cached. (The parent POM also starts the test JVMs
-	 * with -Dorg.eclipse.swt.internal.gtk.ignoreTrimPrefs=true, so none inherits a saved trim.)
+	 * client area comes out as asked whatever is cached.
 	 */
 	private void sizeShellClient(final int width, final int height) {
 		final Rectangle trim = shell.computeTrim(0, 0, width, height);

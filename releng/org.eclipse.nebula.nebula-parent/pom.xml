@@ -143,15 +143,7 @@ Contributors:
 				<version>${tycho-version}</version>
 				<configuration>
 					<useUIHarness>true</useUIHarness>
-					<!--
-						org.eclipse.swt.internal.gtk.ignoreTrimPrefs (read by the pinned SWT receiver's GTK
-						Display; ignored elsewhere): a test JVM neither loads nor saves $HOME/.swt/trims.prefs.
-						Otherwise the window manager trim cached by an earlier test JVM of the reactor sizes
-						every later shell (Shell.setSize subtracts it); a stale 116 x 37 left the shells of
-						GridVisibleRangeSupport_Test narrower than their Grid in release verification run
-						46259855051.
-					-->
-					<argLine>${tycho.testArgLine} -Xmx512m -Djava.awt.headless=true -Dorg.eclipse.swt.internal.gtk.ignoreTrimPrefs=true ${tests.vmargs}</argLine>
+					<argLine>${tycho.testArgLine} -Xmx512m -Djava.awt.headless=true ${tests.vmargs}</argLine>
 				</configuration>
 			</plugin>
 
