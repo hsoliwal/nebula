@@ -743,6 +743,37 @@ public class Grid extends Canvas {
 	/** Reused probe for {@code selectedCells.contains}: no Point per painted cell. */
 	private final Point cellProbe = new Point(0, 0);
 
+	/**
+	 * Paint-local span plans, allocated only after the first relevant body/plane paint.
+	 * The original Grid owns them; never make a per-row GridItem or a second SWT Control.
+	 */
+	private GridCellSpanManager bodySpanScratch, planeSpanScratch;
+	/** Busy bits avoid aliasing across nested SWT.Paint/reentrant SetData callbacks. */
+	private int spanScratchBusy;
+
+	private GridCellSpanManager acquireSpanScratch() {
+		if ((spanScratchBusy & 1) == 0) {
+			spanScratchBusy |= 1;
+			if (bodySpanScratch == null) bodySpanScratch = new GridCellSpanManager();
+			bodySpanScratch.resetForPaint();
+			return bodySpanScratch;
+		}
+		if ((spanScratchBusy & 2) == 0) {
+			spanScratchBusy |= 2;
+			if (planeSpanScratch == null) planeSpanScratch = new GridCellSpanManager();
+			planeSpanScratch.resetForPaint();
+			return planeSpanScratch;
+		}
+		// Preserve independent state for deeper native paint reentry, never share a busy plan.
+		return new GridCellSpanManager();
+	}
+
+	private void releaseSpanScratch(final GridCellSpanManager plan) {
+		plan.resetForPaint();
+		if (plan == bodySpanScratch) spanScratchBusy &= ~1;
+		else if (plan == planeSpanScratch) spanScratchBusy &= ~2;
+	}
+
 	/** Packed check lanes per column index (row view installed): checked, grayed, not checkable. */
 	private RowStateLanes[] checkLanes = new RowStateLanes[0];
 	static final int LANE_CHECKED = 0;
@@ -6328,103 +6359,107 @@ public class Grid extends Canvas {
 			final boolean fixedOverlayActive, final Rectangle bodyRect, final int paintPlan,
 			final InsertMark insertMark) {
 		int y = 0;
-		final GridCellSpanManager cellSpanManager = new GridCellSpanManager();
+		final GridCellSpanManager cellSpanManager = acquireSpanScratch();
+		try {
 
-		/*
-		 * Geometry always reserves the chrome plane, but chrome is painted after the
-		 * scrolling and fixed body planes. This makes the visual z-order explicit:
-		 * background -> body -> fixed -> chrome -> transient overlay.
-		 */
-		if (columnHeadersVisible) {
-			y += headerHeight();
-		}
-
-		final int availableHeight = clientArea.height - y;
-		int visibleRows = availableHeight / itemHeight + 1;
-		if (items.size() > 0 && availableHeight > 0) {
-			final RowRange range = getRowRange(getTopIndex(), availableHeight, false, false);
-			if (range.height >= availableHeight) {
-				visibleRows = range.rows;
-			} else {
-				visibleRows = range.rows + (availableHeight - range.height) / itemHeight + 1;
+			/*
+			 * Geometry always reserves the chrome plane, but chrome is painted after the
+			 * scrolling and fixed body planes. This makes the visual z-order explicit:
+			 * background -> body -> fixed -> chrome -> transient overlay.
+			 */
+			if (columnHeadersVisible) {
+				y += headerHeight();
 			}
-		}
 
-		final int firstVisibleIndex = getTopIndex();
-		int firstItemToDraw = firstVisibleIndex;
+			final int availableHeight = clientArea.height - y;
+			int visibleRows = availableHeight / itemHeight + 1;
+			if (items.size() > 0 && availableHeight > 0) {
+				final RowRange range = getRowRange(getTopIndex(), availableHeight, false, false);
+				if (range.height >= availableHeight) {
+					visibleRows = range.rows;
+				} else {
+					visibleRows = range.rows + (availableHeight - range.height) / itemHeight + 1;
+				}
+			}
 
-		final List<GridColumn> cols = displayOrderedColumns;
-		if (hasSpanning) {
-			if (usesIndexedRowSpans()) {
-				firstItemToDraw = rowSpanPaintStart(firstVisibleIndex);
-			} else {
-				// Custom DataVisualizer implementations may compute row spans dynamically.
-				// Preserve the historical query path for that extension contract.
-				for (int rowIndex = 0; rowIndex < firstVisibleIndex && rowIndex < items.size(); rowIndex++) {
-					int colIndex = 0;
-					int maxRowSpanForItem = 0;
-					for (final GridColumn column : cols) {
-						if (!column.isVisible()) {
+			final int firstVisibleIndex = getTopIndex();
+			int firstItemToDraw = firstVisibleIndex;
+
+			final List<GridColumn> cols = displayOrderedColumns;
+			if (hasSpanning) {
+				if (usesIndexedRowSpans()) {
+					firstItemToDraw = rowSpanPaintStart(firstVisibleIndex);
+				} else {
+					// Custom DataVisualizer implementations may compute row spans dynamically.
+					// Preserve the historical query path for that extension contract.
+					for (int rowIndex = 0; rowIndex < firstVisibleIndex && rowIndex < items.size(); rowIndex++) {
+						int colIndex = 0;
+						int maxRowSpanForItem = 0;
+						for (final GridColumn column : cols) {
+							if (!column.isVisible()) {
+								colIndex++;
+								continue;
+							}
+							final int rowSpan = items.get(rowIndex).getRowSpan(colIndex);
+							maxRowSpanForItem = rowSpan > maxRowSpanForItem ? rowSpan : maxRowSpanForItem;
 							colIndex++;
-							continue;
 						}
-						final int rowSpan = items.get(rowIndex).getRowSpan(colIndex);
-						maxRowSpanForItem = rowSpan > maxRowSpanForItem ? rowSpan : maxRowSpanForItem;
-						colIndex++;
+						if (rowIndex + maxRowSpanForItem >= firstVisibleIndex) {
+							firstItemToDraw = rowIndex;
+							break;
+						}
+						rowIndex += maxRowSpanForItem;
 					}
-					if (rowIndex + maxRowSpanForItem >= firstVisibleIndex) {
-						firstItemToDraw = rowIndex;
-						break;
+				}
+
+				for (int rowIndex = firstItemToDraw; rowIndex < firstVisibleIndex && rowIndex < items.size(); rowIndex++) {
+					final GridItem itemForRow = items.get(rowIndex);
+					if (itemForRow.isVisible()) {
+						y = y - itemForRow.getHeight() - 1;
 					}
-					rowIndex += maxRowSpanForItem;
 				}
 			}
 
-			for (int rowIndex = firstItemToDraw; rowIndex < firstVisibleIndex && rowIndex < items.size(); rowIndex++) {
-				final GridItem itemForRow = items.get(rowIndex);
-				if (itemForRow.isVisible()) {
-					y = y - itemForRow.getHeight() - 1;
+			// Z1: scrolling body.
+			if (GridPaintDAG.includes(paintPlan, GridPaintDAG.BODY)) {
+				paintedTopIndex = firstVisibleIndex;
+				paintedHScroll = hscroll;
+				paintedOverlay = fixedOverlayActive;
+				bodyPaintCount++;
+				final Rectangle bodyClipping = originalClipping.intersection(bodyRect);
+				try (GridGCProxy bodyGc = GridGCProxy.wrap(gc).clip(bodyClipping)) {
+					paintRows(cols, false, firstItemToDraw, visibleRows, hscroll, cellSpanManager,
+							bodyGc.gc(), bodyClipping, y, clientArea, firstVisibleIndex, insertMark, extraFill);
 				}
 			}
-		}
 
-		// Z1: scrolling body.
-		if (GridPaintDAG.includes(paintPlan, GridPaintDAG.BODY)) {
-			paintedTopIndex = firstVisibleIndex;
-			paintedHScroll = hscroll;
-			paintedOverlay = fixedOverlayActive;
-			bodyPaintCount++;
-			final Rectangle bodyClipping = originalClipping.intersection(bodyRect);
-			try (GridGCProxy bodyGc = GridGCProxy.wrap(gc).clip(bodyClipping)) {
-				paintRows(cols, false, firstItemToDraw, visibleRows, hscroll, cellSpanManager,
-						bodyGc.gc(), bodyClipping, y, clientArea, firstVisibleIndex, insertMark, extraFill);
+			// Z2: frozen columns occlude the scrolling body, never transient feedback.
+			if (fixedOverlayActive && GridPaintDAG.includes(paintPlan, GridPaintDAG.FIXED)) {
+				final int fixedX = rowHeaderVisible ? rowHeaderWidth : 0;
+				final int fixedTop = columnHeadersVisible ? headerHeight() : 0;
+				final int fixedBottom = columnFootersVisible ? footerHeight() : 0;
+				final Rectangle fixedRect = new Rectangle(fixedX, fixedTop, getFixedColumnsWidth(),
+						Math.max(0, clientArea.height - fixedTop - fixedBottom));
+				final Rectangle fixedClipping = originalClipping.intersection(fixedRect);
+				try (GridGCProxy fixedGc = GridGCProxy.wrap(gc).clip(fixedClipping)) {
+					paintRows(fixed.columns(), true, firstItemToDraw, visibleRows, 0, cellSpanManager, fixedGc.gc(),
+							fixedClipping, y, clientArea, firstVisibleIndex, insertMark, extraFill);
+				}
 			}
-		}
 
-		// Z2: frozen columns occlude the scrolling body, never transient feedback.
-		if (fixedOverlayActive && GridPaintDAG.includes(paintPlan, GridPaintDAG.FIXED)) {
-			final int fixedX = rowHeaderVisible ? rowHeaderWidth : 0;
-			final int fixedTop = columnHeadersVisible ? headerHeight() : 0;
-			final int fixedBottom = columnFootersVisible ? footerHeight() : 0;
-			final Rectangle fixedRect = new Rectangle(fixedX, fixedTop, getFixedColumnsWidth(),
-					Math.max(0, clientArea.height - fixedTop - fixedBottom));
-			final Rectangle fixedClipping = originalClipping.intersection(fixedRect);
-			try (GridGCProxy fixedGc = GridGCProxy.wrap(gc).clip(fixedClipping)) {
-				paintRows(fixed.columns(), true, firstItemToDraw, visibleRows, 0, cellSpanManager, fixedGc.gc(),
-						fixedClipping, y, clientArea, firstVisibleIndex, insertMark, extraFill);
+			// Z2b: pinned rows are a fixed plane of the same Grid over the scrolling body.
+			if (pinnedTopRows + pinnedBottomRows > 0 && !items.isEmpty()
+					&& GridPaintDAG.includes(paintPlan, GridPaintDAG.BODY)) {
+				paintPinnedRows(gc, originalClipping, clientArea, extraFill, hscroll, fixed, fixedOverlayActive);
 			}
-		}
+			// Z2c: sticky ancestors remain below the native header but above ordinary tree rows.
+			if (stickyAncestorRows && isTree && GridPaintDAG.includes(paintPlan, GridPaintDAG.BODY)) {
+				paintStickyAncestorRows(gc, originalClipping, clientArea, extraFill, hscroll, fixed, fixedOverlayActive);
+			}
 
-		// Z2b: pinned rows are a fixed plane of the same Grid over the scrolling body.
-		if (pinnedTopRows + pinnedBottomRows > 0 && !items.isEmpty()
-				&& GridPaintDAG.includes(paintPlan, GridPaintDAG.BODY)) {
-			paintPinnedRows(gc, originalClipping, clientArea, extraFill, hscroll, fixed, fixedOverlayActive);
+		} finally {
+			releaseSpanScratch(cellSpanManager);
 		}
-		// Z2c: sticky ancestors remain below the native header but above ordinary tree rows.
-		if (stickyAncestorRows && isTree && GridPaintDAG.includes(paintPlan, GridPaintDAG.BODY)) {
-			paintStickyAncestorRows(gc, originalClipping, clientArea, extraFill, hscroll, fixed, fixedOverlayActive);
-		}
-
 	}
 
 	/**
@@ -6675,30 +6710,37 @@ public class Grid extends Canvas {
 		}
 		// Same GC state as the body pass (no proxy round trip): the plane must print the exact
 		// pixels the body prints for the same rows.
-		final Rectangle savedClip = gc.getClipping();
-		final Color savedBackground = gc.getBackground();
+		final GridCellSpanManager planeSpans = acquireSpanScratch();
 		try {
-			gc.setClipping(clip);
-			// the plane is opaque: cells without a background colour must not draw over the
-			// scrolled rows beneath, so the plane starts from the Grid background as onPaint does
-			gc.setBackground(getBackground());
-			gc.fillRectangle(plane);
-			paintRows(displayOrderedColumns, false, first, count, hscroll, new GridCellSpanManager(), gc, clip, y,
-					clientArea, first, new InsertMark(), extraFill);
-		} finally {
-			gc.setBackground(savedBackground);
-			gc.setClipping(savedClip);
-		}
-		if (fixedOverlayActive) {
-			final int fixedX = rowHeaderVisible ? rowHeaderWidth : 0;
-			final Rectangle fixedClip = clip
-					.intersection(new Rectangle(fixedX, planeTop, getFixedColumnsWidth(), planeBottom - planeTop));
-			if (!fixedClip.isEmpty()) {
-				try (GridGCProxy fixedGc = GridGCProxy.wrap(gc).clip(fixedClip)) {
-					paintRows(fixed.columns(), true, first, count, 0, new GridCellSpanManager(), fixedGc.gc(),
-							fixedClip, y, clientArea, first, new InsertMark(), extraFill);
+			final Rectangle savedClip = gc.getClipping();
+			final Color savedBackground = gc.getBackground();
+			try {
+				gc.setClipping(clip);
+				// the plane is opaque: cells without a background colour must not draw over the
+				// scrolled rows beneath, so the plane starts from the Grid background as onPaint does
+				gc.setBackground(getBackground());
+				gc.fillRectangle(plane);
+				paintRows(displayOrderedColumns, false, first, count, hscroll, planeSpans, gc, clip, y,
+						clientArea, first, new InsertMark(), extraFill);
+			} finally {
+				gc.setBackground(savedBackground);
+				gc.setClipping(savedClip);
+			}
+			// Pinned body and frozen overlay previously had independent span plans.
+			planeSpans.resetForPaint();
+			if (fixedOverlayActive) {
+				final int fixedX = rowHeaderVisible ? rowHeaderWidth : 0;
+				final Rectangle fixedClip = clip
+						.intersection(new Rectangle(fixedX, planeTop, getFixedColumnsWidth(), planeBottom - planeTop));
+				if (!fixedClip.isEmpty()) {
+					try (GridGCProxy fixedGc = GridGCProxy.wrap(gc).clip(fixedClip)) {
+						paintRows(fixed.columns(), true, first, count, 0, planeSpans, fixedGc.gc(),
+								fixedClip, y, clientArea, first, new InsertMark(), extraFill);
+					}
 				}
 			}
+		} finally {
+			releaseSpanScratch(planeSpans);
 		}
 	}
 

@@ -68,6 +68,7 @@
 						<include>**/GridEvictionScratch_Test.java</include>
 						<include>**/GridRowPermutation_Test.java</include>
 						<include>**/GridRowTreeRankExtent_Test.java</include>
+						<include>**/GridSpanScratch_Test.java</include>
 						<include>**/GridRowTreeVisibleNeighbor_Test.java</include>
 						<include>**/GridRowTreeLanes_Test.java</include>
 						<include>**/GridFlatRoots_Test.java</include>

@@ -14,7 +14,6 @@
 package org.eclipse.nebula.widgets.grid;
 
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 
 import org.eclipse.swt.graphics.Rectangle;
@@ -22,6 +21,12 @@ import org.eclipse.swt.graphics.Rectangle;
 class GridCellSpanManager {
 	List<Rectangle> listOfCellSpanRectangles = new ArrayList<>();
 	Rectangle lastUsedCellSpanRectangle = null;
+
+	/** Clear the paint-local span plan without replacing its reusable list. */
+	void resetForPaint() {
+		listOfCellSpanRectangles.clear();
+		lastUsedCellSpanRectangle = null;
+	}
 
 	protected void addCellSpanInfo(int colIndex, int rowIndex, int colSpan,
 			int rowSpan) {
@@ -31,9 +36,11 @@ class GridCellSpanManager {
 	}
 
 	private Rectangle findSpanRectangle(int columnIndex, int rowIndex) {
-		Iterator<Rectangle> iter = listOfCellSpanRectangles.iterator();
-		while (iter.hasNext()) {
-			Rectangle cellSpanRectangle = iter.next();
+		// This runs for every painted cell, usually with no spans at all.
+		// An indexed scan over the existing ArrayList avoids creating an Iterator
+		// per cell and preserves the original first-match insertion order.
+		for (int i = 0, size = listOfCellSpanRectangles.size(); i < size; i++) {
+			Rectangle cellSpanRectangle = listOfCellSpanRectangles.get(i);
 			if (cellSpanRectangle.contains(columnIndex, rowIndex)) {
 				return cellSpanRectangle;
 			}
@@ -63,7 +70,12 @@ class GridCellSpanManager {
 					+ (rectangleToConsume.width - 1)
 					&& rowIndex >= (rectangleToConsume.y
 							+ rectangleToConsume.height - 1)) {
-				this.listOfCellSpanRectangles.remove(rectangleToConsume);
+				if (this.listOfCellSpanRectangles.remove(rectangleToConsume)
+						&& this.lastUsedCellSpanRectangle == rectangleToConsume) {
+					// Do not retain a consumed hit: a different overlapping span
+					// can be installed at this coordinate before the next lookup.
+					this.lastUsedCellSpanRectangle = null;
+				}
 			}
 		}
 	}
