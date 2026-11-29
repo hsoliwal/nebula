@@ -128,12 +128,11 @@ public class SpinnerTests extends AbstractVTestCase {
 	}
 
 	/*
-	 * The geometries CDateTime's SpinnerLayout produced in CI. GTK3 (release
-	 * verification 46259855051): a 143x30 spinner with the text over its first
-	 * 76 px; clicks at x 126 and 92 stepped up and down. #758's points (x 129 and
-	 * 101) got no native Selection event in that geometry. win32 (local, 100 %):
-	 * a 116x19 spinner with the text over its first 95 px; the points lie in the
-	 * upper and lower half of the native up-down window.
+	 * The geometries CDateTime's SpinnerLayout produced. GTK3 (CI): a 143x30
+	 * spinner with the text over its first 76 px; in release verification
+	 * 46259855051 clicks at x 126 and 92 stepped up and down. win32 (local,
+	 * 100 %): a 116x19 spinner with the text over its first 95 px; the points
+	 * lie in the upper and lower half of the native up-down window.
 	 */
 	public void testNativeSpinnerStepperGeometry() {
 		Rectangle gtkSpinner = new Rectangle(0, 0, 143, 30);
