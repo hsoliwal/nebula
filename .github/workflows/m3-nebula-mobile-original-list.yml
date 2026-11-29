@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: hsoliwal/eclipse.platform.swt
-          ref: 53c35264569bc5d0b2761d3a5be1bd6857da8b99
+          ref: 2ad072de4925402d026eab7e40b11f08a32a3c7f
           path: swt-mobile
           persist-credentials: false
       - name: Record exact receiving source revisions
@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p mobile-acceptance-evidence
-          test "$(git -C swt-mobile rev-parse HEAD)" = "53c35264569bc5d0b2761d3a5be1bd6857da8b99"
+          test "$(git -C swt-mobile rev-parse HEAD)" = "2ad072de4925402d026eab7e40b11f08a32a3c7f"
           git rev-parse HEAD > mobile-acceptance-evidence/nebula-source.txt
           git -C swt-mobile rev-parse HEAD > mobile-acceptance-evidence/swt-source.txt
       - uses: actions/setup-java@v4
@@ -164,7 +164,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: hsoliwal/eclipse.platform.swt
-          ref: 53c35264569bc5d0b2761d3a5be1bd6857da8b99
+          ref: 2ad072de4925402d026eab7e40b11f08a32a3c7f
           path: swt-mobile
           persist-credentials: false
       - name: Record exact receiving source revisions
@@ -172,7 +172,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p mobile-acceptance-evidence
-          test "$(git -C swt-mobile rev-parse HEAD)" = "53c35264569bc5d0b2761d3a5be1bd6857da8b99"
+          test "$(git -C swt-mobile rev-parse HEAD)" = "2ad072de4925402d026eab7e40b11f08a32a3c7f"
           git rev-parse HEAD > mobile-acceptance-evidence/nebula-source.txt
           git -C swt-mobile rev-parse HEAD > mobile-acceptance-evidence/swt-source.txt
       - uses: actions/setup-java@v4
