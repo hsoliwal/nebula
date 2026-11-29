@@ -6,20 +6,38 @@ import org.eclipse.nebula.cwt.test.AbstractVTestCase;
 import org.eclipse.nebula.cwt.v.VNative;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Point;
+import org.eclipse.swt.graphics.Rectangle;
+import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Spinner;
 import org.eclipse.swt.widgets.Listener;
 
 public class SpinnerTests extends AbstractVTestCase {
 
 	private CdtTester tester;
-	private static final int STEPPER_QUARTERS = 4;
-	private static final int GTK_INCREMENT_QUARTERS_FROM_RIGHT = 2;
-	private static final int GTK_DECREMENT_QUARTERS_FROM_RIGHT = 6;
 
 	@Override
 	protected void setUp() throws Exception {
 		tester = new CdtTester(getShell(), CDT.BORDER | CDT.SPINNER);
+		recordForwardTraversal();
 		tester.setSelection(new Date());
+	}
+
+	/*
+	 * A CDateTime's text starts on its first field when it gets the focus, but
+	 * on its last field after a TAB_PREVIOUS. VTracker keeps the last
+	 * traversal in a static field, so a Shift+Tab in an earlier test class
+	 * (FocusTests, SimpleTraversalTests) would carry over into this one.
+	 * testSpinnerFieldNext assumes the first field, so record a forward
+	 * traversal before the shell opens and the text gets the focus. It comes
+	 * after the CDateTime is created so that VTracker's Traverse filter is
+	 * installed; the shell is not open yet, so no focus moves.
+	 */
+	private void recordForwardTraversal() {
+		Event event = new Event();
+		event.doit = true;
+		event.character = SWT.TAB;
+		event.keyCode = SWT.TAB;
+		tester.getCDateTime().traverse(SWT.TRAVERSE_TAB_NEXT, event);
 	}
 
 	public void testSpinnerSelection() throws Exception {
@@ -71,19 +89,26 @@ public class SpinnerTests extends AbstractVTestCase {
 
 
 	/**
-	 * Native Spinner steppers are vertically stacked on Win32, but side by side
-	 * on GTK3. Resolve the target inside the actual native Spinner, rather than
-	 * assuming CDateTime's outer border has the same geometry on both platforms.
-	 * A logical quarter of the control height tracks its DPI-scaled arrow size.
+	 * The centre of the native Spinner's increment or decrement button, in the
+	 * Spinner's coordinates. CDateTime's SpinnerLayout lays its text over the
+	 * Spinner and leaves the buttons uncovered at the trailing edge, so they
+	 * fill the part of the Spinner right of the text. The win32 up-down control
+	 * stacks them (increment above decrement); the GTK3 spin button puts them
+	 * side by side (decrement, then increment at the trailing edge).
+	 *
+	 * @param spinner the Spinner's bounds in its parent
+	 * @param text the bounds of the text laid over it, in the same parent
 	 */
-	private static Point nativeStepperCenter(Point size, boolean gtk, boolean increase) {
-		int quarter = Math.max(1, size.y / STEPPER_QUARTERS);
-		int x = size.x - (gtk
-				? (increase ? GTK_INCREMENT_QUARTERS_FROM_RIGHT : GTK_DECREMENT_QUARTERS_FROM_RIGHT) * quarter
-				: quarter);
-		int y = gtk ? size.y / 2 : (increase ? quarter : size.y - quarter);
-		if (x <= 0 || x >= size.x || y <= 0 || y >= size.y) {
-			throw new AssertionError("native Spinner stepper outside " + size);
+	private static Point nativeStepperCenter(Rectangle spinner, Rectangle text, boolean gtk, boolean increase) {
+		int left = Math.max(0, text.x + text.width - spinner.x);
+		int width = spinner.width - left;
+		if (width <= 0 || spinner.height <= 0) {
+			throw new AssertionError("the text covers the native Spinner's buttons: spinner " + spinner + " text " + text);
+		}
+		int x = gtk ? left + (increase ? width * 3 / 4 : width / 4) : left + width / 2;
+		int y = gtk ? spinner.height / 2 : (increase ? spinner.height / 4 : spinner.height * 3 / 4);
+		if (x <= 0 || x >= spinner.width || y <= 0 || y >= spinner.height) {
+			throw new AssertionError("native Spinner stepper outside " + spinner);
 		}
 		return new Point(x, y);
 	}
@@ -92,7 +117,9 @@ public class SpinnerTests extends AbstractVTestCase {
 		final Point[] screen = new Point[1];
 		syncExec(() -> {
 			Spinner control = spinner.getControl();
-			Point center = nativeStepperCenter(control.getSize(), "gtk".equals(SWT.getPlatform()), increase);
+			Point center = nativeStepperCenter(control.getBounds(),
+					tester.getCDateTime().getTextWidget().getControl().getBounds(),
+					"gtk".equals(SWT.getPlatform()), increase);
 			screen[0] = control.toDisplay(center);
 			System.out.println("CDATETIME_NATIVE_STEPPER_DIAG platform=" + SWT.getPlatform()
 					+ " increase=" + increase + " nativeBounds=" + control.getBounds()
@@ -120,20 +147,32 @@ public class SpinnerTests extends AbstractVTestCase {
 				+ " focus=" + spinner.getControl().getDisplay().getFocusControl()));
 	}
 
+	/*
+	 * The geometries CDateTime's SpinnerLayout produced. GTK3 (CI): a 143x30
+	 * spinner with the text over its first 76 px; in release verification
+	 * 46259855051 clicks at x 126 and 92 stepped up and down. win32 (local,
+	 * 100 %): a 116x19 spinner with the text over its first 95 px; the points
+	 * lie in the upper and lower half of the native up-down window.
+	 */
 	public void testNativeSpinnerStepperGeometry() {
-		Point bounds = new Point(120, 24);
-		Point gtkUp = nativeStepperCenter(bounds, true, true);
-		Point gtkDown = nativeStepperCenter(bounds, true, false);
-		Point winUp = nativeStepperCenter(bounds, false, true);
-		Point winDown = nativeStepperCenter(bounds, false, false);
-		assertEquals(108, gtkUp.x);
-		assertEquals(84, gtkDown.x);
-		assertEquals(12, gtkUp.y);
-		assertEquals(12, gtkDown.y);
-		assertEquals(114, winUp.x);
-		assertEquals(114, winDown.x);
-		assertEquals(6, winUp.y);
-		assertEquals(18, winDown.y);
+		Rectangle gtkSpinner = new Rectangle(0, 0, 143, 30);
+		Rectangle gtkText = new Rectangle(0, 0, 76, 30);
+		assertEquals(new Point(126, 15), nativeStepperCenter(gtkSpinner, gtkText, true, true));
+		assertEquals(new Point(92, 15), nativeStepperCenter(gtkSpinner, gtkText, true, false));
+
+		Rectangle winSpinner = new Rectangle(0, 0, 116, 19);
+		Rectangle winText = new Rectangle(0, 2, 95, 19);
+		assertEquals(new Point(105, 4), nativeStepperCenter(winSpinner, winText, false, true));
+		assertEquals(new Point(105, 14), nativeStepperCenter(winSpinner, winText, false, false));
+
+		// a spinner whose buttons the text covers gives no point to click
+		boolean refused = false;
+		try {
+			nativeStepperCenter(winSpinner, new Rectangle(0, 0, 116, 19), false, true);
+		} catch (AssertionError expected) {
+			refused = true;
+		}
+		assertTrue("covered buttons give no point", refused);
 	}
 
 }

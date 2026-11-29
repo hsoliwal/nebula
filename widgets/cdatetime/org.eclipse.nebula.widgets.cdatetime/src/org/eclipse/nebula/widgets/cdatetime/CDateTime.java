@@ -16,6 +16,7 @@
  *    Doug Showell - https://bugs.eclipse.org/bugs/show_bug.cgi?id=383589
  *    Bel Razom - https://bugs.eclipse.org/bugs/show_bug.cgi?id=527399
  *    Stefan Nöbauer - https://bugs.eclipse.org/bugs/show_bug.cgi?id=548149
+ *    Hitesh Soliwal (Synexia) - keyboard traversal into a SIMPLE CDateTime again
  *****************************************************************************/
 
 package org.eclipse.nebula.widgets.cdatetime;
@@ -35,6 +36,7 @@ import java.util.TimeZone;
 import org.eclipse.nebula.cwt.base.BaseCombo;
 import org.eclipse.nebula.cwt.v.VButton;
 import org.eclipse.nebula.cwt.v.VCanvas;
+import org.eclipse.nebula.cwt.v.VControl;
 import org.eclipse.nebula.cwt.v.VGridLayout;
 import org.eclipse.nebula.cwt.v.VLabel;
 import org.eclipse.nebula.cwt.v.VLayout;
@@ -380,6 +382,37 @@ public class CDateTime extends BaseCombo {
 	Font clearButtonFont;
 	private VButton okButton, clearButton, cancelButton;
 
+	/*
+	 * Keyboard traversal into a SIMPLE CDateTime. Its picker is drawn on this
+	 * canvas, which has no native child, and SWT's traversal gives a Canvas the
+	 * focus only while it hooks key events (Composite.setTabGroupFocus). Up to
+	 * Nebula 2.3.0 every BaseCombo hooked KeyDown (an empty listener added by
+	 * VPanel.setWidget), so Tab and Shift+Tab reached a SIMPLE CDateTime; 2.4.0
+	 * dropped that listener and a SIMPLE CDateTime has been skipped since. As
+	 * VCanvas does, the canvas hooks KeyDown only while it does not have the
+	 * focus: SWT's own traversal, with the Traverse filters and listeners of the
+	 * control it starts on, gives it the focus, and once it has the focus its
+	 * Tab, Return and Escape keys behave as before. The focus stays on the
+	 * canvas; VTracker gives no virtual control the focus, because the hook is
+	 * only set while the picker has no virtual control that VTracker would pick
+	 * on its own (its first one not NO_FOCUS, such as the first month of a
+	 * month-only picker), so that the traversal never lands on an arbitrary
+	 * grid button or a spacer.
+	 */
+	private final Listener simpleTraversalHook = event -> {
+		// takes no key: hooking KeyDown is what makes the canvas a traversal stop
+	};
+
+	private final Listener simpleFocusListener = event -> {
+		if (event.data instanceof VTracker) {
+			// VTracker's notice of its virtual focus; the native focus did not move
+			return;
+		}
+		updateSimpleTraversal(event.type == SWT.FocusIn);
+	};
+
+	private boolean simpleTraversalHooked;
+
 	/**
 	 * Constructs a new instance of this class given its parent and a style
 	 * value describing its behavior and appearance. The current date and the
@@ -547,6 +580,45 @@ public class CDateTime extends BaseCombo {
 			picker.setLayoutData(
 					new GridData(SWT.FILL, SWT.FILL, false, false));
 		}
+		if (isSimple()) {
+			updateSimpleTraversal(isFocusControl());
+		}
+	}
+
+	/**
+	 * Hooks KeyDown, so that keyboard traversal can give this SIMPLE CDateTime
+	 * the focus, while it does not have the focus and its picker has no virtual
+	 * control that VTracker would give the focus to on its own.
+	 *
+	 * @param focused
+	 *            whether this CDateTime has the focus
+	 */
+	private void updateSimpleTraversal(boolean focused) {
+		boolean hook = !focused && picker != null && !picker.isDisposed()
+				&& !hasFocusableVControl(panel);
+		if (hook != simpleTraversalHooked) {
+			simpleTraversalHooked = hook;
+			if (hook) {
+				addListener(SWT.KeyDown, simpleTraversalHook);
+			} else {
+				removeListener(SWT.KeyDown, simpleTraversalHook);
+			}
+		}
+	}
+
+	/**
+	 * @return true if VTracker, giving the focus to the panel, would give it to
+	 *         one of its virtual controls: the first one that is not NO_FOCUS,
+	 *         looking into the panels that are not NO_FOCUS
+	 */
+	private static boolean hasFocusableVControl(VPanel panel) {
+		for (VControl child : panel.getChildren()) {
+			if (!child.hasStyle(SWT.NO_FOCUS) && (!(child instanceof VPanel)
+					|| hasFocusableVControl((VPanel) child))) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private void createPickerToolbar(VPanel parent) {
@@ -1382,6 +1454,8 @@ public class CDateTime extends BaseCombo {
 		setFormat(style);
 
 		if (isSimple()) {
+			addListener(SWT.FocusIn, simpleFocusListener);
+			addListener(SWT.FocusOut, simpleFocusListener);
 			return;
 		}
 		if (isDropDown()) {
@@ -1607,6 +1681,24 @@ public class CDateTime extends BaseCombo {
 			return result;
 		}
 		return false;
+	}
+
+	/**
+	 * Declines the focus SWT gives a key-hooking childless canvas on a mouse
+	 * down (win32 WM_LBUTTONDOWN, GTK button press) while this SIMPLE CDateTime
+	 * hooks KeyDown only for keyboard traversal, so that a click leaves the
+	 * focus as it was before that hook: a click on a focusable virtual control
+	 * has already focused the canvas through VTracker during the MouseDown, and
+	 * a click elsewhere does not move the focus. Otherwise, and for a disposed
+	 * CDateTime, this is {@link BaseCombo#setFocus()}, which does not check the
+	 * widget.
+	 */
+	@Override
+	public boolean setFocus() {
+		if (simpleTraversalHooked && VTracker.isMouseDown()) {
+			return false;
+		}
+		return super.setFocus();
 	}
 
 	/*
