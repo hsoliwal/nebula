@@ -163,8 +163,8 @@ public class GridTestUtil {
    * Brings Grids that a test compares side by side to the state each one has after the platform
    * painted it: the paint is where stock Grid sizes its scroll bars, and the client area those bars
    * leave is the one GTK allocated. Each Grid is painted the way the platform paints it (a Paint
-   * event over its whole client area, into an image), as often as that paint changes a scroll bar
-   * or finds another client area, with the event loop running in between. The Grids may come from Grid builds of
+   * event over its whole client area, into an image), with the event loop running after each paint,
+   * until a whole round changes no scroll bar and no client area. The Grids may come from Grid builds of
    * other class loaders (GridViewportDifferential_Test): they are taken as SWT controls.
    * <p>
    * Differential tests open both sides at the same place, so on X11 (no compositor) the covered
@@ -181,19 +181,21 @@ public class GridTestUtil {
    */
   public static void settleAsPainted( Display display, Control... grids ) {
     runEventLoop( display, 40 );
+    String settled = geometry( grids );
     for( int round = 0; round < 8; round++ ) {
-      String before = geometry( grids );
       for( Control grid : grids ) {
         paintAsThePlatform( grid );
       }
-      if( before.equals( geometry( grids ) ) ) {
-        // a paint that changed no scroll bar and found no other client area: nothing is owed
-        runEventLoop( display, 0 );
+      // a bar that appeared or went gets its client area from GTK one frame later, and the Grid
+      // measures its bars again on it in its next paint; the paints GTK itself runs in this loop
+      // (the shell on top) may show or hide a bar too
+      runEventLoop( display, 40 );
+      String now = geometry( grids );
+      if( now.equals( settled ) ) {
+        // a whole round, paint and event loop, changed no scroll bar and no client area
         return;
       }
-      // a bar appeared, went or changed: GTK allocates a new client area one frame later, and the
-      // Grid measures its bars again on it in its next paint
-      runEventLoop( display, 40 );
+      settled = now;
     }
   }
 
