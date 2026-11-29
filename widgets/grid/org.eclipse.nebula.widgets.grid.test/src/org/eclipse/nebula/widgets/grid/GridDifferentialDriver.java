@@ -47,6 +47,12 @@ public class GridDifferentialDriver implements Function<int[], Object> {
 
 	/** Operation kinds. */
 	static final int STATE = -1, PIXELS = -2, MODE = -3, REBUILDS = -4, KINDS = 26;
+	/**
+	 * Not drawn by the scripts: sets the vertical scroll bar to its own selection and sends its
+	 * Selection event, as a scroll by the user to where the thumb is does; the top row follows the
+	 * bar. GridViewportDifferential_Test resynchronizes with it after a listed divergence.
+	 */
+	static final int RESCROLL = -5;
 
 	static final int ROOTS = 120, CHILDREN = 12, GRANDCHILDREN = 3, COLUMNS = 4;
 
@@ -214,6 +220,8 @@ public class GridDifferentialDriver implements Function<int[], Object> {
 				return mode();
 			case REBUILDS:
 				return rebuilds();
+			case RESCROLL:
+				return rescroll();
 			default:
 				return step(op[0], op[1], op[2], op[3]);
 			}
@@ -384,6 +392,13 @@ public class GridDifferentialDriver implements Function<int[], Object> {
 		bar.setSelection(selection);
 		bar.notifyListeners(SWT.Selection, new Event());
 		return "scrolled " + bar.getSelection() + " top " + grid.getTopIndex();
+	}
+
+	private String rescroll() {
+		final ScrollBar bar = grid.getVerticalBar();
+		bar.setSelection(bar.getSelection());
+		bar.notifyListeners(SWT.Selection, new Event());
+		return "rescrolled " + bar.getSelection() + " top " + grid.getTopIndex();
 	}
 
 	private static final int[] KEYS = { SWT.ARROW_DOWN, SWT.ARROW_UP, SWT.PAGE_DOWN, SWT.PAGE_UP, SWT.HOME, SWT.END,

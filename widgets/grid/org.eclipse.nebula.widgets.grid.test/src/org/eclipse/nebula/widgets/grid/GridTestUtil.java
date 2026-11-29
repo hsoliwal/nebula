@@ -24,6 +24,7 @@ import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.Listener;
 import org.eclipse.swt.widgets.ScrollBar;
 import org.eclipse.swt.widgets.Scrollable;
 
@@ -159,43 +160,118 @@ public class GridTestUtil {
     }
   }
 
+  /** Whether SWT runs on GTK, where the platform paints from its frame clock (see awaitGridPaints). */
+  private static final boolean GTK = "gtk".equals( SWT.getPlatform() );
+
   /**
-   * Brings Grids that a test compares side by side to the state each one has after the platform
-   * painted it: the paint is where stock Grid sizes its scroll bars, and the client area those bars
-   * leave is the one GTK allocated. Each Grid is painted the way the platform paints it (a Paint
-   * event over its whole client area, into an image), with the event loop running after each paint,
-   * until a whole round changes no scroll bar and no client area. The Grids may come from Grid builds of
-   * other class loaders (GridViewportDifferential_Test): they are taken as SWT controls.
+   * Brings Grids that a test compares side by side to the state each one has once the platform
+   * painted what it invalidated. The scroll bars are sized in the paint (stock and viewport mode
+   * alike), and on GTK the client area they leave is the one GTK allocated.
    * <p>
-   * Differential tests open both sides at the same place, so on X11 (no compositor) the covered
-   * shell never receives an expose: its Grid painted only when the test printed it, while the other
-   * one painted from GTK's frame clock whenever the queue ran empty. Their scroll bars, the client
-   * areas derived from them (on X11 SWT reads the last GTK allocation, which follows a scroll bar
-   * change one frame later) and the SetData requests of the paint then depended on timing, not on
-   * the Grids: a plain readAndDispatch drain returns before GTK paints or allocates. win32 painted
-   * both sides inside the drain, which this restores on every platform.
+   * The candidates, the Grids under test, are painted by the platform only. A Grid that forgets to
+   * invalidate after a change therefore keeps its old scroll bars, and the comparison sees it. On
+   * GTK this waits for their frames: the event loop runs until no compared Grid painted for
+   * 50 ms (FRAME_QUIET_MILLIS), three frame intervals. A pending frame comes within one interval
+   * once the queue is empty, and an allocation after a scroll bar change brings a repaint. A Grid
+   * that keeps painting fails the wait. On other platforms the queued events are dispatched and each
+   * Grid is updated (win32 paints its damage there, synchronously, and nothing else).
+   * </p>
+   * <p>
+   * The references, the oracle side, open at the same place underneath the candidates. On X11
+   * (no compositor) the covered shell receives no expose, so on GTK a reference is also painted the
+   * way the platform paints a visible Grid: a Paint event over its whole client area, into an image.
+   * That is repeated, with frames in between, until such a paint changes no scroll bar and no client
+   * area of any compared Grid. This fails if it takes more than 8 rounds (SETTLE_ROUNDS). Before,
+   * a plain readAndDispatch drain returned before GTK painted, the covered side never painted, and
+   * the scroll bars, client areas and SetData requests compared depended on timing.
    * </p>
    *
-   * @param display the display of the Grids
-   * @param grids   the Grids compared, as controls; disposed ones are left out
+   * @param display    the display of the Grids
+   * @param references the oracle Grids (covered), as controls: they may come from Grid builds of other
+   *                   class loaders (GridViewportDifferential_Test)
+   * @param candidates the Grids under test (on top), as controls
    */
-  public static void settleAsPainted( Display display, Control... grids ) {
-    runEventLoop( display, 40 );
-    String settled = geometry( grids );
-    for( int round = 0; round < 8; round++ ) {
-      for( Control grid : grids ) {
-        paintAsThePlatform( grid );
+  public static void settleAsPainted( Display display, Control[] references, Control[] candidates ) {
+    Control[] all = new Control[ references.length + candidates.length ];
+    System.arraycopy( references, 0, all, 0, references.length );
+    System.arraycopy( candidates, 0, all, references.length, candidates.length );
+    if( !GTK ) {
+      while( display.readAndDispatch() ) {
+        // drain
       }
-      // a bar that appeared or went gets its client area from GTK one frame later, and the Grid
-      // measures its bars again on it in its next paint; the paints GTK itself runs in this loop
-      // (the shell on top) may show or hide a bar too
-      runEventLoop( display, 40 );
-      String now = geometry( grids );
-      if( now.equals( settled ) ) {
-        // a whole round, paint and event loop, changed no scroll bar and no client area
+      for( Control grid : all ) {
+        if( !grid.isDisposed() ) {
+          grid.update();
+        }
+      }
+      while( display.readAndDispatch() ) {
+        // drain
+      }
+      return;
+    }
+    int[] paints = { 0 };
+    Listener counter = event -> paints[ 0 ]++;
+    for( Control grid : all ) {
+      if( !grid.isDisposed() ) {
+        grid.addListener( SWT.Paint, counter );
+      }
+    }
+    try {
+      awaitFrames( display, paints );
+      for( int round = 0; round < SETTLE_ROUNDS; round++ ) {
+        String before = geometry( all );
+        for( Control reference : references ) {
+          paintAsThePlatform( reference );
+        }
+        if( before.equals( geometry( all ) ) ) {
+          return;
+        }
+        // a reference's bar appeared, went or moved: GTK allocates the new client area in a frame,
+        // and the next paint measures the bars again on it (Grid.paintNow)
+        awaitFrames( display, paints );
+      }
+      throw new AssertionError( "the compared Grids did not settle in " + SETTLE_ROUNDS + " rounds: "
+                                + geometry( all ) );
+    } finally {
+      for( Control grid : all ) {
+        if( !grid.isDisposed() ) {
+          grid.removeListener( SWT.Paint, counter );
+        }
+      }
+    }
+  }
+
+  /** Rounds of reference paints and frames after which settleAsPainted fails. */
+  private static final int SETTLE_ROUNDS = 8;
+
+  /** Milliseconds without a paint of a compared Grid after which no frame is pending (GTK). */
+  private static final long FRAME_QUIET_MILLIS = 50;
+
+  /* runs the event loop until no compared Grid painted for FRAME_QUIET_MILLIS; fails after 5 s */
+  private static void awaitFrames( Display display, int[] paints ) {
+    long start = System.nanoTime();
+    long quietSince = start;
+    int seen = paints[ 0 ];
+    for( ;; ) {
+      long now = System.nanoTime();
+      if( now - quietSince >= FRAME_QUIET_MILLIS * 1_000_000L ) {
         return;
       }
-      settled = now;
+      if( now - start >= 5_000_000_000L ) {
+        throw new AssertionError( "the compared Grids kept painting for 5 s (" + paints[ 0 ] + " paints)" );
+      }
+      if( !display.readAndDispatch() ) {
+        try {
+          Thread.sleep( 2 );
+        } catch( InterruptedException interrupted ) {
+          Thread.currentThread().interrupt();
+          throw new AssertionError( "interrupted while awaiting the Grids' frames", interrupted );
+        }
+      }
+      if( paints[ 0 ] != seen ) {
+        seen = paints[ 0 ];
+        quietSince = System.nanoTime();
+      }
     }
   }
 
@@ -248,29 +324,6 @@ public class GridTestUtil {
     } else {
       geometry.append( ' ' ).append( bar.getVisible() ).append( ' ' ).append( bar.getSelection() ).append( '/' )
         .append( bar.getMaximum() ).append( '/' ).append( bar.getThumb() );
-    }
-  }
-
-  /*
-   * Dispatches what is queued and then keeps the event loop running for the given milliseconds, so
-   * GTK's frame clock (layout and paint after the queue ran empty) gets its turn. A fixed span, not
-   * "until no event came": the workbench of the UI harness has timers of its own.
-   */
-  private static void runEventLoop( Display display, long millis ) {
-    long end = System.nanoTime() + millis * 1_000_000L;
-    for( ;; ) {
-      while( display.readAndDispatch() ) {
-        // drain
-      }
-      if( System.nanoTime() >= end ) {
-        return;
-      }
-      try {
-        Thread.sleep( 4 );
-      } catch( InterruptedException interrupted ) {
-        Thread.currentThread().interrupt();
-        return;
-      }
     }
   }
 

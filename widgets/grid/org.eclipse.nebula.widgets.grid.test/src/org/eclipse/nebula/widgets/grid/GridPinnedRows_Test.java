@@ -289,7 +289,11 @@ public class GridPinnedRows_Test {
 			chain[i - 1].setExpanded(true);
 		}
 		grid.setStickyAncestorRows(true);
+		// stock scrolls only once its paint showed the scroll bar (see the cases above)
+		flush();
 		grid.setTopIndex(chain[chain.length - 1].getRowIndex());
+		// the last page starts above the last row; chain[6] must lie above the top row, an ancestor
+		assertTrue("scrolled below chain[6]", grid.getTopIndex() > chain[6].getRowIndex());
 		assertTrue("root remains in the first ancestor band", grid.isShown(chain[0]));
 		assertFalse(grid.isShown(chain[6]));
 		assertEquals("clipped sticky rows must not show an editor", -1000,

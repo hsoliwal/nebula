@@ -175,20 +175,23 @@ public class GridViewport_Test {
 	}
 
 	/*
-	 * Both Grids painted, as win32 paints both shells in a drain: the stock shell lies under this one,
-	 * so on GTK3 only this Grid painted (from the frame clock) and the bars compared depended on
-	 * timing (GridTestUtil.settleAsPainted)
+	 * Both Grids painted what they invalidated, as win32 paints both shells in a drain: the stock
+	 * shell lies under this one, so on GTK3 only this Grid painted (from the frame clock) and the bars
+	 * compared depended on timing. The viewport Grid is painted by the platform only
+	 * (GridTestUtil.settleAsPainted).
 	 */
 	private void settleBoth(final Shell stockShell) {
+		GridTestUtil.settleAsPainted(display, grids(stockShell), grids(shell));
+	}
+
+	private static org.eclipse.swt.widgets.Control[] grids(final Shell side) {
 		final java.util.List<org.eclipse.swt.widgets.Control> grids = new java.util.ArrayList<>();
-		for (final Shell side : new Shell[] { stockShell, shell }) {
-			for (final org.eclipse.swt.widgets.Control child : side.getChildren()) {
-				if (!(child instanceof Text)) {
-					grids.add(child);
-				}
+		for (final org.eclipse.swt.widgets.Control child : side.getChildren()) {
+			if (!(child instanceof Text)) {
+				grids.add(child);
 			}
 		}
-		GridTestUtil.settleAsPainted(display, grids.toArray(new org.eclipse.swt.widgets.Control[0]));
+		return grids.toArray(new org.eclipse.swt.widgets.Control[0]);
 	}
 
 	private void largeTreeScript(final Function<int[], Object> stock, final Function<int[], Object> viewport,

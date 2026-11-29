@@ -6235,13 +6235,16 @@ public class Grid extends Canvas {
 		this.drawBackground(gc, 0, 0, controlSize.x, controlSize.y);
 
 		if (scrollbarsClientArea != null && !scrollbarsClientArea.equals(getClientArea())) {
-			// The client area changed without a Resize. SWT GTK on X11 sends the Resize of a scroll
-			// bar shown or hidden inside ScrollBar.setVisible, before GTK has allocated the new client
-			// area (Scrollable.getClientArea reads the last allocation there), and none once GTK has.
-			// The bars were measured on the old area: one row too many or too few in the thumb, a
-			// selection clamped against the wrong page. Do what that Resize would have done (onResize):
-			// the bars, the top and the bottom row follow the area this paint shows. win32 resizes
-			// the client area inside ShowScrollBar, so there the area always equals it here.
+			// Platform compensation, both modes: SWT GTK/X11 omits the Resize after GTK allocated the
+			// new client area. It sends the Resize of a scroll bar shown or hidden inside
+			// ScrollBar.setVisible, before GTK has allocated (Scrollable.getClientArea reads the last
+			// allocation there; RESIZE_ON_GETCLIENTAREA is Wayland's only), and none once GTK has:
+			// Control sends one only when the control's own bounds change. The bars were measured on
+			// the old area: one row too many or too few in the thumb, a selection clamped against the
+			// wrong page. Do what that missing Resize would have done (onResize): the bars, the top and
+			// the bottom row follow the area this paint shows. This supplies a platform event and
+			// changes none of stock's own answers, so the original mode gets it too. win32 resizes the
+			// client area inside ShowScrollBar, so there the area always equals it here.
 			scrollValuesObsolete = true;
 			topIndex = -1;
 			bottomIndex = -1;
@@ -6540,8 +6543,10 @@ public class Grid extends Canvas {
 	 * A sticky row stops at its original subtree's trailing pixel boundary.
 	 * The counted primitive row tree answers the end extent in O(log n)
 	 * even when the subtree contains millions of unmaterialized descendants.
-	 * The original mode's item list has no row index: it walks the shown rows
-	 * from the top, only as far as a push can reach (shownExtentUpTo), so the
+	 * Sticky ancestor rows are a fork-only feature (setStickyAncestorRows) whose
+	 * push-away is its required behaviour in both modes; stock has no such rows to
+	 * keep. The original mode's item list has no row index: it walks the shown
+	 * rows from the top, only as far as a push can reach (shownExtentUpTo), so the
 	 * work stays bounded by the rows of the client area there too.
 	 */
 	private int pushedStickyTop(final GridItem item, final int slotTop) {
