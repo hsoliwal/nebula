@@ -114,6 +114,107 @@ public final class NebulaMobileInstrumentation extends Instrumentation {
                 "Native recycling cannot increase control/image slot high-water");
     }
 
+
+    /** Drive an actual Initiative31-derived SWT Link through its Android peer. */
+    private void verifyNativeInitiative31Link(NebulaMobileActivity current) {
+        Text editor = NebulaMobileMain.state.editor;
+        require(editor != null, "Original SWT Text remains live for native Link proof");
+        Display display = editor.getDisplay();
+        AtomicReference<org.eclipse.swt.widgets.Link> owner = new AtomicReference<>();
+        AtomicInteger selectionCount = new AtomicInteger();
+        AtomicReference<String> selectionText = new AtomicReference<>();
+        AtomicInteger prefixWidth = new AtomicInteger();
+        AtomicInteger lineHeight = new AtomicInteger();
+        String accessibleName = "Native link docs";
+        try {
+            display.syncExec(() -> {
+                org.eclipse.swt.widgets.Link link =
+                        new org.eclipse.swt.widgets.Link(editor.getShell(), SWT.LEFT);
+                owner.set(link);
+                link.setBounds(14, 14, 250, 46);
+                link.setText("Native <a href=\"urn:android-native\">link docs</a>");
+                link.addListener(SWT.Selection, event -> {
+                    selectionText.set(event.text);
+                    selectionCount.incrementAndGet();
+                });
+                Image scratch = new Image(display, 1, 1);
+                try {
+                    GC gc = new GC(scratch);
+                    try {
+                        gc.setFont(link.getFont());
+                        prefixWidth.set(gc.textExtent("Native ").x);
+                        lineHeight.set(gc.textExtent("Mg").y);
+                    } finally {
+                        gc.dispose();
+                    }
+                } finally {
+                    scratch.dispose();
+                }
+                // Draw now so the hyperlink hit rectangles are in the original
+                // SWT Link, not guessed from a second native Android renderer.
+                link.update();
+                require(link.computeSize(SWT.DEFAULT, SWT.DEFAULT, false).x > 0,
+                        "Actual Android Link has a measurable intrinsic width");
+            });
+
+            AtomicReference<View> nativeView = new AtomicReference<>();
+            await(() -> {
+                runOnMainSync(() -> nativeView.set(
+                        findVisibleDescription(surface(current), accessibleName)));
+                return nativeView.get() != null && nativeView.get().isShown();
+            }, "Initiative31 Link publishes a real Android accessible Canvas");
+            runOnMainSync(() -> {
+                View view = nativeView.get();
+                AccessibilityNodeInfo node = view.createAccessibilityNodeInfo();
+                try {
+                    require("android.widget.TextView".contentEquals(node.getClassName()),
+                            "SWT Link presents Android's native accessible text role");
+                    require(node.isClickable(), "Native Link exposes accessibility activation");
+                    require(view.performAccessibilityAction(
+                                    AccessibilityNodeInfo.ACTION_CLICK, null),
+                            "Android accessibility activates SWT Link without synthesized center taps");
+                } finally {
+                    node.recycle();
+                }
+            });
+            await(() -> selectionCount.get() == 1
+                    && "urn:android-native".equals(selectionText.get()),
+                    "Android accessibility produces exactly one SWT.Selection href");
+
+            int[] physicalTap = new int[2];
+            runOnMainSync(() -> {
+                View view = nativeView.get();
+                view.getLocationOnScreen(physicalTap);
+                int viewX = physicalTap[0], viewY = physicalTap[1];
+                float density = view.getResources().getDisplayMetrics().density;
+                // Default original Link margins are three logical pixels.
+                physicalTap[0] += Math.round((3 + prefixWidth.get() + 2) * density);
+                physicalTap[1] += Math.round((3 + Math.max(1, lineHeight.get() / 2)) * density);
+                require(physicalTap[0] >= viewX
+                                && physicalTap[0] < viewX + view.getWidth()
+                                && physicalTap[1] >= viewY
+                                && physicalTap[1] < viewY + view.getHeight(),
+                        "Android touch lies inside the actual native Link bounds");
+            });
+            tap(physicalTap);
+            await(() -> selectionCount.get() == 2
+                    && "urn:android-native".equals(selectionText.get()),
+                    "Android touch hits the original Link's measured hyperlink bounds");
+        } finally {
+            org.eclipse.swt.widgets.Link link = owner.get();
+            if (link != null) {
+                display.syncExec(() -> {
+                    if (!link.isDisposed()) link.dispose();
+                });
+            }
+        }
+        runOnMainSync(() -> require(
+                findVisibleDescription(surface(current), accessibleName) == null,
+                "Disposed original Link releases its native Android peer"));
+        require(selectionCount.get() == 2,
+                "No synthetic Selection may be delivered while disposing the native Link");
+    }
+
     @Override public void onStart() {
         Bundle result = new Bundle();
         sendCaseStatus(1, null);
@@ -452,6 +553,7 @@ public final class NebulaMobileInstrumentation extends Instrumentation {
             await(() -> pixelMatches(fill, 0x007aff),
                     "Original checkbox repaints after restoring the Table viewport");
             saveScreen("nebula-android-after.png");
+            verifyNativeInitiative31Link(current);
             verifyCheckboxLifecycle();
             verifyTransportCleanup();
             result.putString("stream", "NEBULA_ANDROID_NATIVE_PASS: Table, List, Combo, Text IME, original checkbox input, Activity lifecycle and Android transport cleanup\n");
