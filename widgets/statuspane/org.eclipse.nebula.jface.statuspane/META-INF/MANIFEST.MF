@@ -7,7 +7,7 @@ Bundle-Vendor: Eclipse Nebula
 Bundle-RequiredExecutionEnvironment: JavaSE-11
 Require-Bundle: org.eclipse.jface,
  org.eclipse.core.runtime,
- org.eclipse.nebula.widgets.opal.dialog;visibility:=reexport,
+ org.eclipse.nebula.widgets.opal.dialog;bundle-version="1.2.0";visibility:=reexport,
  org.eclipse.swt;bundle-version="[3.126.0,4.0.0)"
 Export-Package: org.eclipse.nebula.jface.statuspane,
  org.eclipse.nebula.jface.statuspane.internal;x-internal:=true
