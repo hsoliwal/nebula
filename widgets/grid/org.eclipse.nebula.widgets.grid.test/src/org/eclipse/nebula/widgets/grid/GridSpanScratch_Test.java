@@ -1,0 +1,90 @@
+/*******************************************************************************
+ * Copyright (c) 2026 Synexia and contributors.
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ *******************************************************************************/
+package org.eclipse.nebula.widgets.grid;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+
+import java.lang.reflect.Method;
+import java.util.List;
+
+import org.eclipse.swt.SWT;
+import org.eclipse.swt.graphics.Rectangle;
+import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.Shell;
+import org.junit.Test;
+
+/** Contract checks for reusing span plans inside the original native Grid owner. */
+public final class GridSpanScratch_Test {
+
+    @Test
+    public void resetReusesTheListWithoutLeakingPriorSpans() {
+        final GridCellSpanManager plan = new GridCellSpanManager();
+        final List<Rectangle> retained = plan.listOfCellSpanRectangles;
+        for (int frame = 0; frame < 10_000; frame++) {
+            plan.addCellSpanInfo(10, 20, 2, 2);
+            assertTrue(plan.skipCell(11, 21));
+            assertTrue(plan.lastUsedCellSpanRectangle != null);
+            plan.resetForPaint();
+            assertSame("same parent-owned backing List every frame", retained,
+                    plan.listOfCellSpanRectangles);
+            assertEquals("no stale rectangle references after repaint", 0, retained.size());
+            assertNull(plan.lastUsedCellSpanRectangle);
+            assertFalse("old coordinates must not suppress a future cell", plan.skipCell(11, 21));
+        }
+        plan.addCellSpanInfo(2, 3, 0, 0);
+        assertTrue(plan.skipCell(2, 3));
+        plan.consumeCell(2, 3);
+        assertEquals("consume preserves the original span contract", 0, retained.size());
+    }
+
+    @Test
+    public void nestedPaintPlansNeverAliasAndReleaseInEitherOrder() throws Exception {
+        final Shell shell = new Shell(Display.getDefault());
+        try {
+            final Grid grid = new Grid(shell, SWT.NONE);
+            final Method acquire = Grid.class.getDeclaredMethod("acquireSpanScratch");
+            final Method release = Grid.class.getDeclaredMethod("releaseSpanScratch", GridCellSpanManager.class);
+            acquire.setAccessible(true);
+            release.setAccessible(true);
+
+            final GridCellSpanManager first = (GridCellSpanManager) acquire.invoke(grid);
+            final GridCellSpanManager second = (GridCellSpanManager) acquire.invoke(grid);
+            final GridCellSpanManager nested = (GridCellSpanManager) acquire.invoke(grid);
+            assertNotSame("body and pinned row plans must not alias", first, second);
+            assertNotSame("nested native paints must not corrupt body spans", first, nested);
+            assertNotSame("nested native paints must not corrupt pinned spans", second, nested);
+
+            first.addCellSpanInfo(1, 2, 1, 1);
+            second.addCellSpanInfo(3, 4, 1, 1);
+            nested.addCellSpanInfo(5, 6, 1, 1);
+            assertTrue(first.skipCell(1, 2));
+            assertTrue(second.skipCell(3, 4));
+            assertTrue(nested.skipCell(5, 6));
+
+            release.invoke(grid, nested);
+            assertFalse("releasing an overflow plan must not clear a busy original plan",
+                    first.listOfCellSpanRectangles.isEmpty());
+            release.invoke(grid, second);
+            release.invoke(grid, first);
+
+            final GridCellSpanManager nextBody = (GridCellSpanManager) acquire.invoke(grid);
+            final GridCellSpanManager nextPinned = (GridCellSpanManager) acquire.invoke(grid);
+            assertSame("steady body paint reuses its original scratch", first, nextBody);
+            assertSame("steady pinned paint reuses its original scratch", second, nextPinned);
+            assertFalse("body cannot inherit a previous frame span", nextBody.skipCell(1, 2));
+            assertFalse("pinned cannot inherit a previous frame span", nextPinned.skipCell(3, 4));
+            release.invoke(grid, nextPinned);
+            release.invoke(grid, nextBody);
+        } finally {
+            shell.dispose();
+        }
+    }
+}
