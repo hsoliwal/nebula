@@ -7,6 +7,7 @@ import org.eclipse.nebula.cwt.v.VNative;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
+import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Spinner;
 import org.eclipse.swt.widgets.Listener;
 
@@ -17,7 +18,26 @@ public class SpinnerTests extends AbstractVTestCase {
 	@Override
 	protected void setUp() throws Exception {
 		tester = new CdtTester(getShell(), CDT.BORDER | CDT.SPINNER);
+		recordForwardTraversal();
 		tester.setSelection(new Date());
+	}
+
+	/*
+	 * A CDateTime's text starts on its first field when it gets the focus, but
+	 * on its last field after a TAB_PREVIOUS. VTracker keeps the last
+	 * traversal in a static field, so a Shift+Tab in an earlier test class
+	 * (FocusTests, SimpleTraversalTests) would carry over into this one.
+	 * testSpinnerFieldNext assumes the first field, so record a forward
+	 * traversal before the shell opens and the text gets the focus. It comes
+	 * after the CDateTime is created so that VTracker's Traverse filter is
+	 * installed; the shell is not open yet, so no focus moves.
+	 */
+	private void recordForwardTraversal() {
+		Event event = new Event();
+		event.doit = true;
+		event.character = SWT.TAB;
+		event.keyCode = SWT.TAB;
+		tester.getCDateTime().traverse(SWT.TRAVERSE_TAB_NEXT, event);
 	}
 
 	public void testSpinnerSelection() throws Exception {
