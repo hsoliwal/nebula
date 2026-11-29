@@ -6,12 +6,15 @@ import org.eclipse.nebula.cwt.test.AbstractVTestCase;
 import org.eclipse.nebula.cwt.v.VNative;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Point;
-import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Spinner;
+import org.eclipse.swt.widgets.Listener;
 
 public class SpinnerTests extends AbstractVTestCase {
 
 	private CdtTester tester;
+	private static final int STEPPER_QUARTERS = 4;
+	private static final int GTK_INCREMENT_QUARTERS_FROM_RIGHT = 2;
+	private static final int GTK_DECREMENT_QUARTERS_FROM_RIGHT = 6;
 
 	@Override
 	protected void setUp() throws Exception {
@@ -26,71 +29,26 @@ public class SpinnerTests extends AbstractVTestCase {
 		long original = tester.getSelection().getTime();
 		System.out.println(original);
 
-		Point[] arrows = getArrowCenters();
-
-		moveTo(arrows[0].x, arrows[0].y);
-		click();
+		clickNativeStepper(spinner, true);
 
 		long time = tester.getSelection().getTime();
 		System.out.println(time);
 
 		assertTrue(time > original);
 
-		moveTo(arrows[1].x, arrows[1].y);
-		click();
+		clickNativeStepper(spinner, false);
 
 		time = tester.getSelection().getTime();
 		System.out.println(time);
 
 		assertTrue(time == original);
 
-		click();
+		clickNativeStepper(spinner, false);
 
 		time = tester.getSelection().getTime();
 		System.out.println(time);
 
 		assertTrue(time < original);
-	}
-
-	/**
-	 * The display locations of the centres of the spinner's increment and
-	 * decrement buttons. CDateTime's SpinnerLayout lays the text over the
-	 * spinner and leaves its buttons uncovered at the trailing edge, so they
-	 * fill the part of the spinner right of the text. The win32 up-down control
-	 * and the Cocoa stepper stack them (increment above decrement); the GTK3
-	 * spin button puts them side by side (decrement, then increment at the
-	 * trailing edge).
-	 *
-	 * @return {increment, decrement}
-	 */
-	private Point[] getArrowCenters() {
-		final Point[] arrows = new Point[2];
-		final Rectangle[] area = new Rectangle[1];
-		final boolean sideBySide = "gtk".equals(SWT.getPlatform());
-		syncExec(() -> {
-			Spinner control = tester.getSpinner().getControl();
-			Rectangle s = control.getBounds();
-			Rectangle t = tester.getCDateTime().getTextWidget().getControl().getBounds();
-			int left = Math.max(s.x, t.x + t.width);
-			int right = s.x + s.width;
-			area[0] = new Rectangle(left, s.y, right - left, s.height);
-			Point increment;
-			Point decrement;
-			if (sideBySide) {
-				int y = s.y + s.height / 2;
-				increment = new Point(left + area[0].width * 3 / 4, y);
-				decrement = new Point(left + area[0].width / 4, y);
-			} else {
-				int x = left + area[0].width / 2;
-				increment = new Point(x, s.y + s.height / 4);
-				decrement = new Point(x, s.y + s.height * 3 / 4);
-			}
-			arrows[0] = control.getParent().toDisplay(increment);
-			arrows[1] = control.getParent().toDisplay(decrement);
-		});
-		System.out.println("spinner buttons " + area[0] + " increment " + arrows[0] + " decrement " + arrows[1]);
-		assertTrue("the text covers the spinner's buttons: " + area[0], area[0].width > 0 && area[0].height > 0);
-		return arrows;
 	}
 
 	public void testSpinnerFieldNext() throws Exception {
@@ -109,6 +67,73 @@ public class SpinnerTests extends AbstractVTestCase {
 		System.out.println(active);
 
 		assertTrue(active > original);
+	}
+
+
+	/**
+	 * Native Spinner steppers are vertically stacked on Win32, but side by side
+	 * on GTK3. Resolve the target inside the actual native Spinner, rather than
+	 * assuming CDateTime's outer border has the same geometry on both platforms.
+	 * A logical quarter of the control height tracks its DPI-scaled arrow size.
+	 */
+	private static Point nativeStepperCenter(Point size, boolean gtk, boolean increase) {
+		int quarter = Math.max(1, size.y / STEPPER_QUARTERS);
+		int x = size.x - (gtk
+				? (increase ? GTK_INCREMENT_QUARTERS_FROM_RIGHT : GTK_DECREMENT_QUARTERS_FROM_RIGHT) * quarter
+				: quarter);
+		int y = gtk ? size.y / 2 : (increase ? quarter : size.y - quarter);
+		if (x <= 0 || x >= size.x || y <= 0 || y >= size.y) {
+			throw new AssertionError("native Spinner stepper outside " + size);
+		}
+		return new Point(x, y);
+	}
+
+	private void clickNativeStepper(VNative<Spinner> spinner, boolean increase) {
+		final Point[] screen = new Point[1];
+		syncExec(() -> {
+			Spinner control = spinner.getControl();
+			Point center = nativeStepperCenter(control.getSize(), "gtk".equals(SWT.getPlatform()), increase);
+			screen[0] = control.toDisplay(center);
+			System.out.println("CDATETIME_NATIVE_STEPPER_DIAG platform=" + SWT.getPlatform()
+					+ " increase=" + increase + " nativeBounds=" + control.getBounds()
+					+ " client=" + control.getClientArea() + " center=" + center
+					+ " screen=" + screen[0] + " selection=" + control.getSelection()
+					+ " focus=" + control.getDisplay().getFocusControl());
+		});
+		final int[] nativeSelections = {0};
+		final Listener probe = event -> {
+			nativeSelections[0]++;
+			System.out.println("CDATETIME_NATIVE_SELECTION_EVENT count=" + nativeSelections[0]
+					+ " value=" + spinner.getControl().getSelection());
+		};
+		syncExec(() -> spinner.getControl().addListener(SWT.Selection, probe));
+		try {
+			moveTo(screen[0].x, screen[0].y);
+			syncExec(() -> System.out.println("CDATETIME_NATIVE_POINTER_DIAG expected="
+					+ screen[0] + " actual=" + spinner.getControl().getDisplay().getCursorLocation()));
+			click();
+		} finally {
+			syncExec(() -> spinner.getControl().removeListener(SWT.Selection, probe));
+		}
+		syncExec(() -> System.out.println("CDATETIME_NATIVE_AFTER_DIAG nativeEvents="
+				+ nativeSelections[0] + " selection=" + spinner.getControl().getSelection()
+				+ " focus=" + spinner.getControl().getDisplay().getFocusControl()));
+	}
+
+	public void testNativeSpinnerStepperGeometry() {
+		Point bounds = new Point(120, 24);
+		Point gtkUp = nativeStepperCenter(bounds, true, true);
+		Point gtkDown = nativeStepperCenter(bounds, true, false);
+		Point winUp = nativeStepperCenter(bounds, false, true);
+		Point winDown = nativeStepperCenter(bounds, false, false);
+		assertEquals(108, gtkUp.x);
+		assertEquals(84, gtkDown.x);
+		assertEquals(12, gtkUp.y);
+		assertEquals(12, gtkDown.y);
+		assertEquals(114, winUp.x);
+		assertEquals(114, winDown.x);
+		assertEquals(6, winUp.y);
+		assertEquals(18, winDown.y);
 	}
 
 }

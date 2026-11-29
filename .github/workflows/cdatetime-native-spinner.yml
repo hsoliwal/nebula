@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: EPL-2.0 OR Apache-2.0
+name: Original CDateTime native Spinner stepper acceptance
+
+on:
+  pull_request:
+    paths:
+      - 'widgets/cdatetime/org.eclipse.nebula.widgets.cdatetime.tests/src/org/eclipse/nebula/widgets/cdatetime/SpinnerTests.java'
+      - '.github/workflows/cdatetime-native-spinner.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-spinner:
+    if: >-
+      github.repository == 'hsoliwal/nebula' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      SWT_GTK4: "0"
+      GDK_BACKEND: x11
+    strategy:
+      matrix:
+        java: ['21']
+    steps:
+    - uses: actions/checkout@v4
+    - name: Set up JDK ${{ matrix.java }}
+      uses: actions/setup-java@v4
+      with:
+        distribution: 'temurin' # See 'Supported distributions' for available options
+        java-version: ${{ matrix.java }}
+        cache: 'maven'
+    - name: Verify preinstalled Maven (avoid rate-limited Maven Central archive)
+      shell: bash
+      run: |
+        set -euo pipefail
+        mvn -version | tee "$RUNNER_TEMP/nebula-maven-version.txt"
+        grep -Eq '^Apache Maven 3[.](9|10)[.]' "$RUNNER_TEMP/nebula-maven-version.txt"
+    - name: Checkout the qualified SWT receiver
+      uses: actions/checkout@v4
+      with:
+        repository: hsoliwal/eclipse.platform.swt
+        ref: b2bb8e8245fc438c323cfcb4f40df68f9971fe1d
+        path: .m3-swt
+        fetch-depth: 0
+        lfs: false
+    # Parent source is a separate original Eclipse EDL-1.0 project, not Synexia code.
+    # The SWT POM requests ../eclipse-platform-parent; keep the exact source identity.
+    - name: Checkout exact Eclipse 4.42 parent source
+      uses: actions/checkout@v4
+      with:
+        repository: eclipse-platform/eclipse.platform.releng.aggregator
+        ref: 8c8c8d8ccaa2dab6954ae083fdd14c31d258ccec
+        path: .m3-eclipse-releng
+        sparse-checkout: eclipse-platform-parent
+        sparse-checkout-cone-mode: true
+        fetch-depth: 1
+        persist-credentials: false
+        lfs: false
+    - name: Bind pinned upstream Eclipse parent without changing SWT source
+      shell: bash
+      run: |
+        set -euo pipefail
+        src=.m3-eclipse-releng/eclipse-platform-parent/pom.xml
+        test "$(git -C .m3-eclipse-releng rev-parse HEAD)" = "8c8c8d8ccaa2dab6954ae083fdd14c31d258ccec"
+        test "$(git hash-object "$src")" = "c0b221e4b62f119e8a28fc61e9a44c568933dfa0"
+        printf '%s  %s\n' "121b6c26d986874391d26d114377e3beda91723b0d675146bdd194dbfe01e264" "$src" | sha256sum --check
+        test "$(git -C .m3-swt rev-parse HEAD)" = "b2bb8e8245fc438c323cfcb4f40df68f9971fe1d"
+        test "$(git hash-object .m3-swt/pom.xml)" = "341c07d199041c55d89a99fcc93560074e425716"
+        test ! -e eclipse-platform-parent
+        mkdir -p eclipse-platform-parent
+        cp "$src" eclipse-platform-parent/pom.xml
+        test "$(git hash-object eclipse-platform-parent/pom.xml)" = "c0b221e4b62f119e8a28fc61e9a44c568933dfa0"
+        python3 - <<'PY'
+        from pathlib import Path
+        from xml.etree import ElementTree as ET
+        ns = "{http://maven.apache.org/POM/4.0.0}"
+        parent = ET.parse("eclipse-platform-parent/pom.xml").getroot()
+        swt = ET.parse(".m3-swt/pom.xml").getroot()
+        def value(element, path):
+            node = element.find(path)
+            return node.text.strip() if node is not None and node.text else None
+        assert (value(parent, ns+"groupId"), value(parent, ns+"artifactId"),
+                value(parent, ns+"version"), value(parent, ns+"packaging")) == (
+                    "org.eclipse", "eclipse-platform-parent", "4.42.0-SNAPSHOT", "pom")
+        expected = swt.find(ns+"parent")
+        assert expected is not None
+        assert (value(expected, ns+"groupId"), value(expected, ns+"artifactId"),
+                value(expected, ns+"version"), value(expected, ns+"relativePath")) == (
+                    "org.eclipse", "eclipse-platform-parent", "4.42.0-SNAPSHOT",
+                    "../eclipse-platform-parent")
+        assert "Eclipse Distribution License v1.0" in Path("eclipse-platform-parent/pom.xml").read_text()
+        print("SWT_LOCAL_PARENT_SOURCE_IDENTITY=PASS")
+        PY
+    - name: Verify Eclipse parent source before building pinned SWT
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 -m unittest discover -s releng/swt-receiver -p 'test_prepare_eclipse_platform_parent.py'
+        python3 releng/swt-receiver/prepare_eclipse_platform_parent.py .m3-eclipse-releng .m3-swt
+    - name: Qualify fail-closed HTTP 429/502/503/504 retry behavior
+      run: bash releng/swt-receiver/test-retry-transient-maven-503.sh
+    - name: Build and bind the pinned SWT GTK3 distribution
+      run: |
+        set -euo pipefail
+        sudo apt-get update -qq
+        sudo apt-get install -qq -y libgtk-3-dev freeglut3-dev
+        # Build every source-pinned SWT platform fragment expected by the P2
+        # receiver. Only GTK x86_64 compiles native .so files on this host;
+        # Cocoa/Win32/other architectures are Java/OSGi resolution inputs only.
+        swt_fragments=':org.eclipse.swt.cocoa.macosx.aarch64,:org.eclipse.swt.cocoa.macosx.x86_64,:org.eclipse.swt.gtk.linux.aarch64,:org.eclipse.swt.gtk.linux.ppc64le,:org.eclipse.swt.gtk.linux.riscv64,:org.eclipse.swt.gtk.linux.x86_64,:org.eclipse.swt.win32.win32.aarch64,:org.eclipse.swt.win32.win32.x86_64'
+        GTK_VERSION=3.0 GTK_XCFLAGS=-Wno-deprecated-declarations \
+          bash releng/swt-receiver/retry-transient-maven-503.sh \
+          mvn -B -U -f .m3-swt/pom.xml -Dnative=gtk.linux.x86_64 \
+          -Dtycho.baseline.replace=none -DskipTests=true \
+          -Dtycho-snapshot-repo.url=https://repo.maven.apache.org/maven2/ \
+          -Declipse-snapshots-repo.url=https://repo.maven.apache.org/maven2/ \
+          -Declipse-cbi-repo.url=https://repo.maven.apache.org/maven2/ \
+          -pl "$swt_fragments" -am package
+        python3 releng/swt-receiver/prepare_swt_receiver.py .m3-swt releng/swt-receiver/swt-receiver-p2/target/binding \
+          releng/swt-receiver/swt-receiver-p2/target/repository
+        bash releng/swt-receiver/retry-transient-maven-503.sh mvn -B -U -f releng/swt-receiver/swt-receiver-p2/pom.xml \
+          -Dm3.swt.source="$PWD/releng/swt-receiver/swt-receiver-p2/target/binding/input" verify
+        cat releng/swt-receiver/swt-receiver-p2/target/binding/receiver.env >> "$GITHUB_ENV"
+    # Nebula's Tycho 4.0.12 reactor requires an independently pinned Maven
+    # toolchain; the SWT Tycho 5.0.4 source build above uses the newer runner.
+    # Maven 3.10.1 + Tycho 4.0.12 failed injecting MavenTargetLocationFactory.
+    - name: Set up Maven 3.9.11 for Nebula Tycho 4.0.12
+      uses: stCarolas/setup-maven@07fbbe97d97ef44336b7382563d66743297e442f
+      with:
+        maven-version: 3.9.11
+    - name: Qualify legacy Tycho/Maven pairing before native widget tests
+      shell: bash
+      run: |
+        set -euo pipefail
+        grep -Fx -- '-Dtycho-version=4.0.12' .mvn/maven.config
+        mvn -version | tee "$RUNNER_TEMP/nebula-legacy-tycho-maven.txt"
+        grep -Eq '^Apache Maven 3[.]9[.]11([[:space:]]|$)' "$RUNNER_TEMP/nebula-legacy-tycho-maven.txt"
+    - name: Run exactly the three original CDateTime Spinner mouse and geometry tests
+      shell: bash
+      run: |
+          set -euo pipefail
+          sudo apt-get install -y xvfb x11-xserver-utils openbox wmctrl
+          xvfb-run --auto-servernum bash -c '
+            set -euo pipefail
+            openbox --sm-disable >"${RUNNER_TEMP:-/tmp}/cdatetime-openbox.log" 2>&1 &
+            wm_pid=$!
+            trap "kill $wm_pid 2>/dev/null || true" EXIT
+            for attempt in $(seq 1 100); do
+              if wmctrl -m >/dev/null 2>&1; then break; fi
+              kill -0 "$wm_pid" 2>/dev/null || exit 1
+              sleep 0.1
+            done
+            wmctrl -m
+            "$@"
+          ' cdatetime-spinner bash releng/swt-receiver/retry-transient-maven-503.sh mvn -V -B -U \
+            -pl :org.eclipse.nebula.widgets.cdatetime.tests -am verify \
+            -DskipTests=false -Dmaven.test.skip=false -Dmaven.test.failure.ignore=false \
+            -Dtest=SpinnerTests -DfailIfNoTests=false \
+            -Dtycho.localArtifacts=ignore \
+            "-Dnebula.swt.gc.sha256=${M3_SWT_GC_SHA256:?missing pinned SWT GC}" \
+            "-Dtarget-platform-platform=${M3_SWT_PLATFORM:?missing target-platform}"
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root = Path('widgets/cdatetime/org.eclipse.nebula.widgets.cdatetime.tests/target/surefire-reports')
+          reports = sorted(root.glob('TEST-*.xml'))
+          if not reports:
+              raise SystemExit('CDATETIME_SPINNER_NOT_EXECUTED: no Tycho JUnit XML')
+          needed = {'testSpinnerSelection', 'testSpinnerFieldNext', 'testNativeSpinnerStepperGeometry'}
+          observed, errors = set(), []
+          for file in reports:
+              xml = ET.parse(file).getroot()
+              for case in xml.iter('testcase'):
+                  classname = case.attrib.get('classname', '').rsplit('.', 1)[-1]
+                  if classname != 'SpinnerTests':
+                      errors.append('unexpected suite: ' + classname)
+                  else:
+                      observed.add(case.attrib.get('name', ''))
+                  for outcome in case:
+                      if outcome.tag.rsplit('}', 1)[-1] in {'failure','error','skipped'}:
+                          errors.append(file.name + ': ' + case.attrib.get('name','') +
+                                        ': ' + outcome.tag)
+          if observed != needed or errors:
+              raise SystemExit(f'CDATETIME_SPINNER_NATIVE_FAIL expected={needed} '
+                               f'actual={observed} errors={errors}')
+          print('CDATETIME_SPINNER_NATIVE_PASS cases=3 gtk_native_events=true')
+          PY
+    - name: Preserve native CDateTime Spinner Tycho JUnit receipts
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: cdatetime-spinner-native-junit
+        if-no-files-found: warn
+        path: |
+          widgets/cdatetime/org.eclipse.nebula.widgets.cdatetime.tests/target/surefire-reports/TEST-*.xml
+          ${{ runner.temp }}/cdatetime-openbox.log

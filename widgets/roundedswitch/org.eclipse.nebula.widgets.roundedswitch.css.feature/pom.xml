@@ -24,6 +24,7 @@ Contributors:
 	</parent>
 
 	<artifactId>org.eclipse.nebula.widgets.roundedswitch.css.feature</artifactId>
+	<version>1.0.1-SNAPSHOT</version>
 	<packaging>eclipse-feature</packaging>
 
 	<name>Nebula RoundedSwitch CSS Feature</name>
