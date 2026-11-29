@@ -441,13 +441,16 @@ public class GridVisibleRangeSupport_Test {
 	/*
 	 * Gives the shell a client area of the given size, which holds the Grid, and, if the shell is
 	 * shown, waits until it does. A fixed outer size (shell.setSize) is not enough on GTK. There SWT
-	 * subtracts the window manager trim that it learned from an earlier shell of the JVM: Shell.adjustTrim
-	 * keeps display.trimWidths and trimHeights per trim style and accepts up to 128 pixels. In release
-	 * verification run 46259855051 (Xvfb and openbox) the learned trim was 116 x 37 while openbox's
-	 * frame is 1 x 20 at the top left, so the client area of a 380x260 shell was 264x223, narrower
-	 * than the 360-pixel Grid ("screen capture is clipped by Shell"). The test code was the same as
-	 * in run 46229275170, which passed, so it depends on what ran first. computeTrim adds the same
-	 * learned trim that setSize subtracts, so the client area comes out as asked whatever was learned.
+	 * subtracts the window manager trim it has cached per trim style: Shell.adjustTrim keeps
+	 * display.trimWidths and trimHeights and accepts up to 128 pixels, and Display loads them from
+	 * $HOME/.swt/trims.prefs and saves them there on release, so the cache can come from earlier test
+	 * JVMs of the reactor. In release verification run 46259855051 (Xvfb and openbox) the cached trim
+	 * was 116 x 37, while openbox's frame is 1 x 20 at the top left. So the client area of a 380x260
+	 * shell was 264x223, narrower than the 360-pixel Grid ("screen capture is clipped by Shell"). The
+	 * same 54 grid test classes, in the same order, had passed in run 46229275170; only the modules
+	 * that ran earlier differed. computeTrim adds the same cached trim that setSize subtracts, so the
+	 * client area comes out as asked whatever is cached. (The parent POM also starts the test JVMs
+	 * with -Dorg.eclipse.swt.internal.gtk.ignoreTrimPrefs=true, so none inherits a saved trim.)
 	 */
 	private void sizeShellClient(final int width, final int height) {
 		final Rectangle trim = shell.computeTrim(0, 0, width, height);
