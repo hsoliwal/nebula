@@ -14,7 +14,6 @@
 package org.eclipse.nebula.widgets.grid;
 
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 
 import org.eclipse.swt.graphics.Rectangle;
@@ -37,9 +36,11 @@ class GridCellSpanManager {
 	}
 
 	private Rectangle findSpanRectangle(int columnIndex, int rowIndex) {
-		Iterator<Rectangle> iter = listOfCellSpanRectangles.iterator();
-		while (iter.hasNext()) {
-			Rectangle cellSpanRectangle = iter.next();
+		// This runs for every painted cell, usually with no spans at all.
+		// An indexed scan over the existing ArrayList avoids creating an Iterator
+		// per cell and preserves the original first-match insertion order.
+		for (int i = 0, size = listOfCellSpanRectangles.size(); i < size; i++) {
+			Rectangle cellSpanRectangle = listOfCellSpanRectangles.get(i);
 			if (cellSpanRectangle.contains(columnIndex, rowIndex)) {
 				return cellSpanRectangle;
 			}
