@@ -294,6 +294,8 @@ public class VTracker implements DisposeListener {
 	 * A nested setFocusControl (a focus listener that moves the focus) left a second FocusIn registration
 	 * behind, which the removal of the filters with the last panel did not take away either; with it the
 	 * re-dispatch never ended.
+	 * A nested setFocusControl clears the flag when it returns, as its finally block used to add the filter
+	 * again: the FocusIn events of the rest of the outer call are routed, as before.
 	 */
 	private boolean settingFocus = false;
 
@@ -375,7 +377,6 @@ public class VTracker implements DisposeListener {
 			return false;
 		}
 
-		boolean wasSettingFocus = settingFocus;
 		settingFocus = true;
 		try {
 			VControl oldFocus = focusControl;
@@ -404,7 +405,7 @@ public class VTracker implements DisposeListener {
 			}
 			return false;
 		} finally {
-			settingFocus = wasSettingFocus;
+			settingFocus = false;
 		}
 	}
 
