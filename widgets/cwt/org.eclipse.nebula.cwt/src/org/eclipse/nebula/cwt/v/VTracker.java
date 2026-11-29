@@ -11,7 +11,8 @@
 * Contributors:
 *    Jeremy Dowdall <jeremyd@aspencloud.com> - initial API and implementation
 *    Thorsten Hake <mail@thorsten-hake.com> - Fix for https://bugs.eclipse.org/bugs/show_bug.cgi?id=419447
-*    Hitesh Soliwal (Synexia) - a VCanvas focus host gets the focus only for a shown, enabled virtual control
+*    Hitesh Soliwal (Synexia) - a VCanvas focus host gets the focus only for a shown, enabled virtual control;
+*                               setFocusControl no longer removes and re-adds the FocusIn filter while it runs
 *****************************************************************************/
 
 package org.eclipse.nebula.cwt.v;
@@ -236,7 +237,9 @@ public class VTracker implements DisposeListener {
 				}
 				break;
 			case SWT.FocusIn:
-				setFocusControl(getVControl(event.widget));
+				if(!settingFocus) {
+					setFocusControl(getVControl(event.widget));
+				}
 				break;
 			case SWT.MouseDown:
 				mouseButton = event.button;
@@ -282,6 +285,17 @@ public class VTracker implements DisposeListener {
 	}
 	
 	private VControl focusControl = null;
+
+	/*
+	 * true while setFocusControl runs, so that the FocusIn its forceFocus causes is not routed back into it.
+	 * This used to be done by removing the FocusIn filter and adding it again in a finally block. During the
+	 * dispatch of a FocusIn, SWT's EventTable puts the re-added filter after the one being called, so the same
+	 * event reached the filter again and, when the focus could not be given (forceFocus false), failed again.
+	 * A nested setFocusControl (a focus listener that moves the focus) left a second FocusIn registration
+	 * behind, which the removal of the filters with the last panel did not take away either; with it the
+	 * re-dispatch never ended.
+	 */
+	private boolean settingFocus = false;
 
 	private boolean listening = false;
 	
@@ -361,9 +375,9 @@ public class VTracker implements DisposeListener {
 			return false;
 		}
 
+		boolean wasSettingFocus = settingFocus;
+		settingFocus = true;
 		try {
-			Display.getDefault().removeFilter(SWT.FocusIn, filter);
-			
 			VControl oldFocus = focusControl;
 			if(oldFocus != null && !oldFocus.isDisposed()) {
 				oldFocus.setFocus(false);
@@ -390,7 +404,7 @@ public class VTracker implements DisposeListener {
 			}
 			return false;
 		} finally {
-			Display.getDefault().addFilter(SWT.FocusIn, filter);
+			settingFocus = wasSettingFocus;
 		}
 	}
 
