@@ -90,9 +90,19 @@ public class SpinnerTests extends AbstractVTestCase {
 			Spinner control = spinner.getControl();
 			Point center = nativeStepperCenter(control.getSize(), "gtk".equals(SWT.getPlatform()), increase);
 			screen[0] = control.toDisplay(center);
+			System.out.println("CDATETIME_NATIVE_STEPPER_DIAG platform=" + SWT.getPlatform()
+					+ " increase=" + increase + " nativeBounds=" + control.getBounds()
+					+ " client=" + control.getClientArea() + " center=" + center
+					+ " screen=" + screen[0] + " selection=" + control.getSelection()
+					+ " focus=" + control.getDisplay().getFocusControl());
 		});
 		moveTo(screen[0].x, screen[0].y);
+		syncExec(() -> System.out.println("CDATETIME_NATIVE_POINTER_DIAG expected="
+				+ screen[0] + " actual=" + spinner.getControl().getDisplay().getCursorLocation()));
 		click();
+		syncExec(() -> System.out.println("CDATETIME_NATIVE_AFTER_DIAG selection="
+				+ spinner.getControl().getSelection() + " focus="
+				+ spinner.getControl().getDisplay().getFocusControl()));
 	}
 
 	public void testNativeSpinnerStepperGeometry() {
