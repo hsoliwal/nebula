@@ -23,6 +23,12 @@ class GridCellSpanManager {
 	List<Rectangle> listOfCellSpanRectangles = new ArrayList<>();
 	Rectangle lastUsedCellSpanRectangle = null;
 
+	/** Clear the paint-local span plan without replacing its reusable list. */
+	void resetForPaint() {
+		listOfCellSpanRectangles.clear();
+		lastUsedCellSpanRectangle = null;
+	}
+
 	protected void addCellSpanInfo(int colIndex, int rowIndex, int colSpan,
 			int rowSpan) {
 		Rectangle rect = new Rectangle(colIndex, rowIndex, colSpan + 1,
