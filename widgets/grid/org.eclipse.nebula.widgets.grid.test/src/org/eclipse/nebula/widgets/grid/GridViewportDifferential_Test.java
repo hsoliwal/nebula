@@ -340,8 +340,12 @@ public class GridViewportDifferential_Test {
 	 * stays hidden. The default mode's bars follow the expansion and the item is shown. Signature:
 	 * op showItem with the same Expand events on both sides, stock's vertical selection equal to the
 	 * agreed maximum minus thumb before the step, and the candidate's top row below stock's. Resync:
-	 * setTopIndex to the candidate's top row on both sides. A second showItem does not resync: stock's
-	 * cached bottom row, also stale, can answer that the item is already shown.</li>
+	 * RESCROLL, which clears stock's stale cached top and bottom rows. Then the oracle computes
+	 * showItem's own placement from the top row it kept, with bars that include the expansion
+	 * (SHOW_PLACEMENT: the item comes in bottom-aligned when it lies below the bottom row, otherwise at
+	 * the top), and both sides are set to that row. The candidate must already be there. A second
+	 * showItem is no oracle: the item is no longer hidden, and stock answers it as shown wherever it
+	 * is.</li>
 	 * </ul>
 	 * The occurrences documented with the defects (CI runs 46256984764 and 46252452418, GTK3, and
 	 * local win32) must be observed where they are listed. Elsewhere a divergence is accepted only
@@ -452,7 +456,7 @@ public class GridViewportDifferential_Test {
 				final int defect = fixes ? listedDivergence(op, agreed, stockState, candidateState) : 0;
 				if (defect != 0 && (documentedDefect == null || documentedDefect.intValue() == defect)) {
 					// the listed divergence, exactly: both sides agree again after the resync
-					stockState = resynchronize(log, seed, step, defect, op, stock, viewport, candidateState);
+					stockState = resynchronize(log, seed, step, defect, op, stock, viewport, stockState, candidateState);
 					candidateState = stockState;
 				}
 			} else if (documentedDefect != null) {
@@ -487,24 +491,45 @@ public class GridViewportDifferential_Test {
 	}
 
 	/*
-	 * After a listed divergence: the same resynchronizing operation on both sides (D37 a scroll to the
-	 * thumb, D38 setTopIndex to the row where the candidate shows the item), then answers and states
-	 * must be identical and the candidate must not have moved. Answers the agreed state after the resync.
+	 * After a listed divergence: the same resynchronizing operations on both sides (D37 a scroll to the
+	 * thumb; D38 that scroll and then setTopIndex to the row stock's showItem chooses with current bars),
+	 * then answers and states must be identical and the candidate must not have moved. Answers the
+	 * agreed state after the resync.
 	 */
 	private String resynchronize(final StringBuilder log, final int seed, final int step, final int defect,
 			final int[] op, final Function<int[], Object> stock, final Function<int[], Object> viewport,
-			final String candidateBefore) {
-		final int[] resync = defect == D37_STALE_TOP_AFTER_CLAMP
-				? new int[] { GridDifferentialDriver.RESCROLL, 0, 0, 0 }
-				: new int[] { 2, group(TOP, candidateBefore, 1), 0, 0 };
+			final String stockBefore, final String candidateBefore) {
+		// D37: a scroll to the thumb's own position; stock's top row follows its clamped bar. D38: the
+		// same scroll first, which clears stock's stale cached top and bottom rows (and moves neither
+		// side: stock stays on the top row it kept); then the oracle computes showItem's own placement
+		// from that top row with bars that include the expansion (SHOW_PLACEMENT: bottom-aligned when
+		// the item lies below the bottom row), and both sides are set to that row. A second showItem is
+		// no oracle: the item is no longer hidden, and stock answers it as shown wherever it is.
 		final int[] state = { GridDifferentialDriver.STATE, 0, 0, 0 };
-		final Object stockAnswer = stock.apply(resync);
-		final Object candidateAnswer = viewport.apply(resync);
+		final java.util.List<int[]> resync = new java.util.ArrayList<>();
+		resync.add(new int[] { GridDifferentialDriver.RESCROLL, 0, 0, 0 });
+		Object stockAnswer = stock.apply(resync.get(0));
+		Object candidateAnswer = viewport.apply(resync.get(0));
 		drain();
+		if (defect == D38_SHOW_ITEM_STALE_BARS) {
+			final String stockScrolled = stockAnswer + " | " + stock.apply(state);
+			final String placement = String.valueOf(stock.apply(new int[] { GridDifferentialDriver.SHOW_PLACEMENT, op[1], 0, 0 }));
+			final java.util.regex.Matcher placed = java.util.regex.Pattern.compile("^placement (\\d+) row \\d+ from top (\\d+) ").matcher(placement);
+			if (!placed.find() || Integer.parseInt(placed.group(2)) != group(TOP, stockBefore, 1)) {
+				fail("step " + step + " (D38): the oracle's placement " + placement + " does not start from the top row it kept, "
+						+ stockBefore + "; after the scroll " + stockScrolled + "\nlog:\n" + log);
+			}
+			log.append("   D38 oracle ").append(placement).append('\n');
+			final int[] place = { 2, Integer.parseInt(placed.group(1)), 0, 0 };
+			resync.add(place);
+			stockAnswer = stock.apply(place);
+			candidateAnswer = viewport.apply(place);
+			drain();
+		}
 		final String stockState = stockAnswer + " | " + stock.apply(state);
 		final String candidateState = candidateAnswer + " | " + viewport.apply(state);
 		log.append("   listed divergence D").append(defect).append(" at seed ").append(seed).append(" step ")
-				.append(step).append(", resynchronized by ").append(Arrays.toString(resync)).append('\n');
+				.append(step).append(", resynchronized by ").append(Arrays.deepToString(resync.toArray())).append('\n');
 		compare(log, "resynchronized step " + step + " (D" + defect + ")", stockState, candidateState);
 		if (group(TOP, candidateState, 1) != group(TOP, candidateBefore, 1)) {
 			fail("step " + step + " (D" + defect + "): the candidate moved when it was resynchronized, "
