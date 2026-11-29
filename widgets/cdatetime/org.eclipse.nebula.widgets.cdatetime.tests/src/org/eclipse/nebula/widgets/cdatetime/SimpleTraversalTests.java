@@ -133,8 +133,8 @@ public class SimpleTraversalTests {
 	 */
 	@Test
 	public void mouseDownFocusOfAnUnfocusedSimpleLeavesTheFocusAlone() {
-		CDateTime dropDown = new CDateTime(shell, CDT.BORDER | CDT.DROP_DOWN);
 		CDateTime cdt = open(CDT.BORDER | CDT.SIMPLE, null, false);
+		CDateTime dropDown = addDropDown();
 		Control text = dropDown.getTextWidget().getControl();
 		text.setFocus();
 		spin();
@@ -170,8 +170,8 @@ public class SimpleTraversalTests {
 	 */
 	@Test
 	public void setFocusOnADisposedCDateTimeReturnsFalse() {
-		CDateTime dropDown = new CDateTime(shell, CDT.BORDER | CDT.DROP_DOWN);
 		CDateTime simple = open(CDT.BORDER | CDT.SIMPLE, null, false);
+		CDateTime dropDown = addDropDown();
 		dropDown.dispose();
 		simple.dispose();
 		spin();
@@ -198,6 +198,22 @@ public class SimpleTraversalTests {
 
 		traverse(SWT.TRAVERSE_TAB_PREVIOUS);
 		assertSame(before, display.getFocusControl());
+	}
+
+	/**
+	 * A DROP_DOWN CDateTime added after open(), so that the shell's first tab
+	 * item is the "before" button. With a DROP_DOWN first, Shell.open's
+	 * bringToTop gives the shell FocusIn, which VTracker hands to the
+	 * DROP_DOWN's text; that forceFocus can fail while the shell is not yet
+	 * visible, and VTracker's FocusIn filter, which removes and re-adds itself
+	 * around setFocusControl, then gets the same event again without end
+	 * (seen as a hang in a local run).
+	 */
+	private CDateTime addDropDown() {
+		CDateTime dropDown = new CDateTime(shell, CDT.BORDER | CDT.DROP_DOWN);
+		shell.pack();
+		spin();
+		return dropDown;
 	}
 
 	private CDateTime open(int style, String pattern, boolean select) {
