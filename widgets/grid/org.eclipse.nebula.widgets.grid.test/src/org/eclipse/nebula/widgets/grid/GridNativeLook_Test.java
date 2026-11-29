@@ -326,12 +326,14 @@ public class GridNativeLook_Test {
 	}
 
 	private static void save(final ImageData data, final String name) {
-		final String dir = System.getProperty("grid.nativelook.out");
+		// the CI evidence directory of the other pixel tests too, so a mismatch there keeps both captures
+		final String evidence = System.getProperty("grid.differential.out");
+		final String dir = System.getProperty("grid.nativelook.out", evidence);
 		if (dir == null) {
 			return;
 		}
 		final ImageLoader loader = new ImageLoader();
 		loader.data = new ImageData[] { data };
-		loader.save(new File(dir, name + ".png").getPath(), SWT.IMAGE_PNG);
+		loader.save(new File(dir, (dir.equals(evidence) ? "nativelook-" : "") + name + ".png").getPath(), SWT.IMAGE_PNG);
 	}
 }

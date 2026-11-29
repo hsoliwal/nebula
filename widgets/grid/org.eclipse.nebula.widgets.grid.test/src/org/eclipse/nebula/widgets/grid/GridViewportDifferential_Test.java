@@ -317,6 +317,105 @@ public class GridViewportDifferential_Test {
 				+ ", candidate " + CANDIDATE + ")");
 	}
 
+	/**
+	 * Upstream defects of stock Grid that the candidate's default mode fixes and that the seeded
+	 * scripts meet. These are listed divergences, as in headerAndFooterChangesDivergeExactlyWhereListed:
+	 * at such a step the two Grids answer differently, and only in the way the defect's signature
+	 * describes. Every other field of the answer and of the state stays identical. The signature
+	 * includes the stock value the defect leaves behind, taken from the state both Grids agreed on
+	 * before the step. Then both sides get the same resynchronizing operation. After it, the answers
+	 * and states must be identical again, and the candidate must not have moved, because it was
+	 * already where stock arrives. The script then goes on strictly.
+	 * <ul>
+	 * <li>D37 (setItemHeight while scrolled to the last page): the content gets shorter and stock's
+	 * paint clamps the vertical bar's selection, but stock keeps its cached top row
+	 * (Grid.setItemHeight resets neither topIndex nor bottomIndex, and stock's updateScrollbars does not
+	 * reset them when the selection changes). Stock shows a partial last page and jumps rows at the
+	 * next scroll. The default mode's top row follows the clamped bar. Signature: op setItemHeight,
+	 * the same bars on both sides, stock's top row equal to the agreed top row before the step, and
+	 * the candidate's top row above it. Resync: RESCROLL, a scroll to the thumb's own position.</li>
+	 * <li>D38 (showItem of an item under collapsed parents): stock calls updateScrollbars first, then
+	 * expands the parents, then calls setTopIndex against bars not yet updated for the expansion. The
+	 * selection clamps to the old range's last page (Grid.showItem; Grid.setTopIndex), so the item
+	 * stays hidden. The default mode's bars follow the expansion and the item is shown. Signature:
+	 * op showItem with the same Expand events on both sides, stock's vertical selection equal to the
+	 * agreed maximum minus thumb before the step, and the candidate's top row below stock's. Resync:
+	 * RESCROLL, which clears stock's stale cached top and bottom rows. Then the oracle computes
+	 * showItem's own placement from the top row it kept, with bars that include the expansion
+	 * (SHOW_PLACEMENT: the item comes in bottom-aligned when it lies below the bottom row, otherwise at
+	 * the top), and both sides are set to that row. The candidate must already be there. A second
+	 * showItem is no oracle: the item is no longer hidden, and stock answers it as shown wherever it
+	 * is.</li>
+	 * </ul>
+	 * The occurrences documented with the defects (CI runs 46256984764 and 46252452418, GTK3, and
+	 * local win32) must be observed where they are listed. Elsewhere a divergence is accepted only
+	 * with the exact signature, and it is logged.
+	 */
+	private static final int D37_STALE_TOP_AFTER_CLAMP = 37, D38_SHOW_ITEM_STALE_BARS = 38;
+
+	/* config, seed, step, defect: the occurrences documented with the listed defects */
+	private static final int[][] DOCUMENTED_DIVERGENCES = {
+			{ GridDifferentialDriver.FIXED_COLUMN | 2, 30, 10, D37_STALE_TOP_AFTER_CLAMP },
+			{ GridDifferentialDriver.VIRTUAL, 20, 25, D37_STALE_TOP_AFTER_CLAMP },
+			{ 1, 1, 27, D38_SHOW_ITEM_STALE_BARS } };
+
+	private static final java.util.regex.Pattern TOP = java.util.regex.Pattern.compile("\\| top (\\d+) count ");
+	private static final java.util.regex.Pattern VBAR = java.util.regex.Pattern
+			.compile("vbar (true|false) (\\d+)/(\\d+) thumb (\\d+) ");
+	private static final java.util.regex.Pattern SETDATA = java.util.regex.Pattern.compile(" \\| setdata [^|]*");
+
+	private static int group(final java.util.regex.Pattern pattern, final String text, final int group) {
+		final java.util.regex.Matcher matcher = pattern.matcher(text);
+		if (!matcher.find()) {
+			throw new AssertionError("no " + pattern + " in " + text);
+		}
+		return Integer.parseInt(matcher.group(group));
+	}
+
+	/*
+	 * The listed defect whose exact signature this divergent step shows, or 0. agreed is the state
+	 * both Grids answered identically before the step.
+	 */
+	private static int listedDivergence(final int[] op, final String agreed, final String stock, final String candidate) {
+		final String stockEvents = stock.substring(stock.lastIndexOf(" | events "));
+		final String candidateEvents = candidate.substring(candidate.lastIndexOf(" | events "));
+		if (op[0] == GridDifferentialDriver.KINDS - 1) {
+			// setItemHeight: only the top row (and the SetData requests of the rows between the two
+			// top rows, compared strictly after the resync) may differ
+			final int stockTop = group(TOP, stock, 1), candidateTop = group(TOP, candidate, 1);
+			final boolean signature = maskTop(stock).equals(maskTop(candidate))
+					&& stockTop == group(TOP, agreed, 1) && candidateTop < stockTop
+					&& "true".equals(vbar(stock).group(1));
+			return signature ? D37_STALE_TOP_AFTER_CLAMP : 0;
+		}
+		if (op[0] == 3 && stockEvents.equals(candidateEvents) && stockEvents.contains("Expand(")) {
+			// showItem: the answer's and the state's top row and the vertical selection may differ
+			final int stockTop = group(TOP, stock, 1), candidateTop = group(TOP, candidate, 1);
+			final java.util.regex.Matcher before = vbar(agreed);
+			final int clamped = Integer.parseInt(before.group(3)) - Integer.parseInt(before.group(4));
+			final boolean signature = maskSelection(stock).equals(maskSelection(candidate))
+					&& group(VBAR, stock, 2) == clamped && candidateTop > stockTop;
+			return signature ? D38_SHOW_ITEM_STALE_BARS : 0;
+		}
+		return 0;
+	}
+
+	private static java.util.regex.Matcher vbar(final String state) {
+		final java.util.regex.Matcher matcher = VBAR.matcher(state);
+		if (!matcher.find()) {
+			throw new AssertionError("no vertical bar in " + state);
+		}
+		return matcher;
+	}
+
+	private static String maskTop(final String state) {
+		return SETDATA.matcher(TOP.matcher(state).replaceAll("| top * count ")).replaceAll(" | setdata *");
+	}
+
+	private static String maskSelection(final String state) {
+		return VBAR.matcher(maskTop(state.replaceFirst("^top \\d+ \\|", "top * |"))).replaceAll("vbar $1 */$3 thumb $4 ");
+	}
+
 	/* runs one seed; answers the pixel verdict (a difference fails unless grid.differential.pixelsAdvisory) */
 	private String run(final int seed, final int config, final Function<int[], Object> stock,
 			final Function<int[], Object> viewport) {
@@ -333,7 +432,15 @@ public class GridViewportDifferential_Test {
 		final StringBuilder log = new StringBuilder("seed " + seed + " config " + config + "\n");
 		final int[] state = { GridDifferentialDriver.STATE, 0, 0, 0 };
 		drain();
-		compare(log, "initial", String.valueOf(stock.apply(state)), String.valueOf(viewport.apply(state)));
+		String agreed = String.valueOf(stock.apply(state));
+		compare(log, "initial", agreed, String.valueOf(viewport.apply(state)));
+		final boolean fixes = !"original".equals(CANDIDATE);
+		final java.util.Map<Integer, Integer> documented = new java.util.TreeMap<>();
+		for (final int[] listed : DOCUMENTED_DIVERGENCES) {
+			if (fixes && listed[0] == config && listed[1] == seed) {
+				documented.put(Integer.valueOf(listed[2]), Integer.valueOf(listed[3]));
+			}
+		}
 		int captures = 0;
 		for (int step = 0; step < STEPS; step++) {
 			final int[] op = { random.nextInt(GridDifferentialDriver.KINDS), random.nextInt(1 << 20),
@@ -342,8 +449,22 @@ public class GridViewportDifferential_Test {
 			final Object expected = stock.apply(op);
 			final Object actual = viewport.apply(op);
 			drain();
-			final String stockState = expected + " | " + stock.apply(state);
-			compare(log, "step " + step, stockState, actual + " | " + viewport.apply(state));
+			String stockState = expected + " | " + stock.apply(state);
+			String candidateState = actual + " | " + viewport.apply(state);
+			final Integer documentedDefect = documented.remove(Integer.valueOf(step));
+			if (!stockState.equals(candidateState)) {
+				final int defect = fixes ? listedDivergence(op, agreed, stockState, candidateState) : 0;
+				if (defect != 0 && (documentedDefect == null || documentedDefect.intValue() == defect)) {
+					// the listed divergence, exactly: both sides agree again after the resync
+					stockState = resynchronize(log, seed, step, defect, op, stock, viewport, stockState, candidateState);
+					candidateState = stockState;
+				}
+			} else if (documentedDefect != null) {
+				fail("step " + step + " " + Arrays.toString(op) + " is identical but listed in DOCUMENTED_DIVERGENCES (D"
+						+ documentedDefect + ")\n  both:     " + stockState + "\nlog:\n" + log);
+			}
+			compare(log, "step " + step, stockState, candidateState);
+			agreed = stockState;
 			// the last agreed answers, so a divergence report shows the state it started from
 			log.append("   = ").append(stockState.length() > 240 ? stockState.substring(0, 240) : stockState).append('\n');
 			if (pixelEvery > 0 && step % pixelEvery == pixelEvery - 1) {
@@ -354,6 +475,10 @@ public class GridViewportDifferential_Test {
 				captures++;
 			}
 		}
+		if (!documented.isEmpty()) {
+			fail("seed " + seed + " config " + config + ": the listed divergences at steps " + documented.keySet()
+					+ " were not reached\nlog:\n" + log);
+		}
 		final String verdict = comparePixels(seed, "the end", stock, viewport, log);
 		// rule 24 (delta-only views): every change of the script was applied as a delta, no index
 		// was rebuilt from all the items (-1: a build without the counter)
@@ -363,6 +488,56 @@ public class GridViewportDifferential_Test {
 		}
 		return verdict != null ? verdict
 				: "pixels identical" + (captures > 0 ? " (" + (captures + 1) + " captures)" : "") + ", full rebuilds " + rebuilds;
+	}
+
+	/*
+	 * After a listed divergence: the same resynchronizing operations on both sides (D37 a scroll to the
+	 * thumb; D38 that scroll and then setTopIndex to the row stock's showItem chooses with current bars),
+	 * then answers and states must be identical and the candidate must not have moved. Answers the
+	 * agreed state after the resync.
+	 */
+	private String resynchronize(final StringBuilder log, final int seed, final int step, final int defect,
+			final int[] op, final Function<int[], Object> stock, final Function<int[], Object> viewport,
+			final String stockBefore, final String candidateBefore) {
+		// D37: a scroll to the thumb's own position; stock's top row follows its clamped bar. D38: the
+		// same scroll first, which clears stock's stale cached top and bottom rows (and moves neither
+		// side: stock stays on the top row it kept); then the oracle computes showItem's own placement
+		// from that top row with bars that include the expansion (SHOW_PLACEMENT: bottom-aligned when
+		// the item lies below the bottom row), and both sides are set to that row. A second showItem is
+		// no oracle: the item is no longer hidden, and stock answers it as shown wherever it is.
+		final int[] state = { GridDifferentialDriver.STATE, 0, 0, 0 };
+		final java.util.List<int[]> resync = new java.util.ArrayList<>();
+		resync.add(new int[] { GridDifferentialDriver.RESCROLL, 0, 0, 0 });
+		Object stockAnswer = stock.apply(resync.get(0));
+		Object candidateAnswer = viewport.apply(resync.get(0));
+		drain();
+		if (defect == D38_SHOW_ITEM_STALE_BARS) {
+			final String stockScrolled = stockAnswer + " | " + stock.apply(state);
+			final String placement = String.valueOf(stock.apply(new int[] { GridDifferentialDriver.SHOW_PLACEMENT, op[1], 0, 0 }));
+			final java.util.regex.Matcher placed = java.util.regex.Pattern.compile("^placement (\\d+) row \\d+ from top (\\d+) ").matcher(placement);
+			if (!placed.find() || Integer.parseInt(placed.group(2)) != group(TOP, stockBefore, 1)) {
+				fail("step " + step + " (D38): the oracle's placement " + placement + " does not start from the top row it kept, "
+						+ stockBefore + "; after the scroll " + stockScrolled + "\nlog:\n" + log);
+			}
+			log.append("   D38 oracle ").append(placement).append('\n');
+			final int[] place = { 2, Integer.parseInt(placed.group(1)), 0, 0 };
+			resync.add(place);
+			stockAnswer = stock.apply(place);
+			candidateAnswer = viewport.apply(place);
+			drain();
+		}
+		final String stockState = stockAnswer + " | " + stock.apply(state);
+		final String candidateState = candidateAnswer + " | " + viewport.apply(state);
+		log.append("   listed divergence D").append(defect).append(" at seed ").append(seed).append(" step ")
+				.append(step).append(", resynchronized by ").append(Arrays.deepToString(resync.toArray())).append('\n');
+		compare(log, "resynchronized step " + step + " (D" + defect + ")", stockState, candidateState);
+		if (group(TOP, candidateState, 1) != group(TOP, candidateBefore, 1)) {
+			fail("step " + step + " (D" + defect + "): the candidate moved when it was resynchronized, "
+					+ candidateBefore + " -> " + candidateState + "\nlog:\n" + log);
+		}
+		LOG.info("GridViewportDifferential_Test: listed divergence D" + defect + " at seed " + seed + " step " + step
+				+ " " + Arrays.toString(op) + ", resynchronized: " + stockState);
+		return stockState;
 	}
 
 	/* each Grid is captured with its own shell active and its focus holder focused, so window
@@ -415,8 +590,15 @@ public class GridViewportDifferential_Test {
 		}
 	}
 
-	/* number of differing pixels and their bounding box */
+	/* number of differing pixels and their bounding box (and both sizes when they differ) */
 	static String difference(final ImageData expected, final ImageData actual) {
+		final String sizes = expected.width == actual.width && expected.height == actual.height ? ""
+				: "; sizes differ: expected " + expected.width + "x" + expected.height + ", actual " + actual.width + "x"
+						+ actual.height;
+		return pixelDifference(expected, actual) + sizes;
+	}
+
+	private static String pixelDifference(final ImageData expected, final ImageData actual) {
 		int count = 0, left = Integer.MAX_VALUE, top = Integer.MAX_VALUE, right = -1, bottom = -1;
 		for (int y = 0; y < Math.min(expected.height, actual.height); y++) {
 			for (int x = 0; x < Math.min(expected.width, actual.width); x++) {
@@ -445,10 +627,28 @@ public class GridViewportDifferential_Test {
 		drain();
 	}
 
+	/*
+	 * Processes what the operation queued and lets both Grids paint what they invalidated: answers
+	 * are compared in the state each Grid has after the platform painted it. A plain readAndDispatch
+	 * drain did that on win32. On GTK3 it returned before the frame clock painted, and the covered
+	 * stock shell never painted, so the scroll bars, client areas and SetData requests compared
+	 * depended on timing. The candidate (its shell opens second, on top) is painted by the platform
+	 * only; the stock oracle underneath is painted as a shown Grid would be
+	 * (GridTestUtil.settleAsPainted).
+	 */
 	private void drain() {
-		while (display.readAndDispatch()) {
-			// paint and process what the operation queued
+		GridTestUtil.settleAsPainted(display, grids(stockShell), grids(viewportShell));
+	}
+
+	/* the Grid of a side: the driver makes it a child of its shell, next to the focus holder */
+	private static org.eclipse.swt.widgets.Control[] grids(final Shell shell) {
+		final java.util.List<org.eclipse.swt.widgets.Control> grids = new java.util.ArrayList<>();
+		for (final org.eclipse.swt.widgets.Control child : shell.getChildren()) {
+			if (!(child instanceof Button)) {
+				grids.add(child);
+			}
 		}
+		return grids.toArray(new org.eclipse.swt.widgets.Control[0]);
 	}
 
 	/* Preserve the legacy latest-frame alias and every bounded diagnostic failure. */

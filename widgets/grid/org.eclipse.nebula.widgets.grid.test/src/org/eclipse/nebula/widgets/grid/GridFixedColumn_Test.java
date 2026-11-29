@@ -17,7 +17,6 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Point;
@@ -299,13 +298,22 @@ public class GridFixedColumn_Test {
 
     GridEditor editor = new GridEditor( grid );
     Text editorControl = new Text( grid, SWT.NONE );
-    editor.setEditor( editorControl, items[ 2 ], 0 );
-
-    try {
+    /*
+     * The bar's selection (10) lies beyond the three rows. Stock reads its top row from that
+     * selection (Grid.getTopIndex, the same code as eclipse/nebula master) and fails in
+     * getRowRange with "Argument not valid" as soon as the editor lays itself out
+     * (GridItem.getBoundsCorrected -> isShown -> getBottomIndex): the original mode keeps that.
+     * The default mode keeps its own top row; there neither the layout nor disposing the edited
+     * item while the removal hides the scroll bar, nor the paint that follows, may throw.
+     */
+    GridTestUtil.assertThrowsByMode( null, IllegalArgumentException.class, () -> {
+      editor.setEditor( editorControl, items[ 2 ], 0 );
       items[ 2 ].dispose();
-      flushPaint();
-    } catch( IllegalArgumentException e ) {
-      fail( "Disposing an edited item while vertical scrollbar is removed must not throw: " + e.getMessage() );
-    }
+      // GTK3 paints from its frame clock once the queue is empty (GridTestUtil.awaitGridPaints)
+      final int paints = grid.paintPasses;
+      grid.redraw();
+      grid.update();
+      GridTestUtil.awaitGridPaints( display, grid, paints + 1 );
+    } );
   }
 }

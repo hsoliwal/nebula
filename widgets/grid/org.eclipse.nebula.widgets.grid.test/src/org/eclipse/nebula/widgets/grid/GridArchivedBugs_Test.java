@@ -63,7 +63,33 @@ public class GridArchivedBugs_Test {
 		item.setForeground(0, color);
 		flush(grid);
 		color.dispose();
-		GridTestUtil.assertThrowsByMode(null, IllegalArgumentException.class, () -> flush(grid));
+		GridTestUtil.assertThrowsByMode(null, IllegalArgumentException.class, () -> flushRethrowingPaintFailures(grid));
+	}
+
+	/*
+	 * The Grid paints in a Paint listener, and SWT hands what a listener throws to the display's
+	 * runtime exception handler (EventTable.sendEvent through ExceptionStash.stash). These tests run in
+	 * the workbench of Tycho's UI harness, whose handler (PartRenderingEngine) logs the exception and
+	 * returns, so a failing paint never reached the test: the original mode's IllegalArgumentException
+	 * was swallowed and the default mode's "no exception" was never really observed. For the duration
+	 * of the flush this handler records what the paint throws, and the first failure is rethrown.
+	 */
+	private void flushRethrowingPaintFailures(final Grid grid) {
+		final java.util.function.Consumer<RuntimeException> previous = display.getRuntimeExceptionHandler();
+		final RuntimeException[] thrown = { null };
+		display.setRuntimeExceptionHandler(failure -> {
+			if (thrown[0] == null) {
+				thrown[0] = failure;
+			}
+		});
+		try {
+			flush(grid);
+		} finally {
+			display.setRuntimeExceptionHandler(previous);
+		}
+		if (thrown[0] != null) {
+			throw thrown[0];
+		}
 	}
 
 	/* bug 218708: a click on a column header of an empty Grid with a row header crashed the paint */
