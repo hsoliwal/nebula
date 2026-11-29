@@ -44,6 +44,26 @@ public final class GridSpanScratch_Test {
         plan.consumeCell(2, 3);
         assertEquals("consume preserves the original span contract", 0, retained.size());
     }
+    @Test
+    public void indexedSpanSearchKeepsFirstMatchAndEmptyCellContract() {
+        final GridCellSpanManager plan = new GridCellSpanManager();
+        for (int row = 0; row < 100; row++) {
+            for (int column = 0; column < 100; column++) {
+                assertFalse("empty paint lane cannot hide a cell", plan.skipCell(column, row));
+            }
+        }
+        plan.addCellSpanInfo(3, 4, 3, 3);
+        final Rectangle first = plan.listOfCellSpanRectangles.get(0);
+        plan.addCellSpanInfo(4, 5, 1, 1);
+        assertTrue(plan.skipCell(4, 5));
+        assertSame("overlapping spans retain the original first-match order",
+                first, plan.lastUsedCellSpanRectangle);
+        assertFalse(plan.skipCell(100, 100));
+        plan.resetForPaint();
+        assertFalse("reused span plan does not inherit previous-cell hits", plan.skipCell(4, 5));
+        assertEquals(0, plan.listOfCellSpanRectangles.size());
+    }
+
 
     @Test
     public void nestedPaintPlansNeverAliasAndReleaseInEitherOrder() throws Exception {
