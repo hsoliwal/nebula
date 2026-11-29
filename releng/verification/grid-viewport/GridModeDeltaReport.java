@@ -72,7 +72,14 @@ public final class GridModeDeltaReport {
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
         for (Path path : files) {
-            final var doc = factory.newDocumentBuilder().parse(path.toFile());
+            final var parser = factory.newDocumentBuilder();
+            // Expected refusal tests must not pollute successful CI logs with
+            // parser stderr. Still fail closed on malformed XML or external DTDs.
+            parser.setErrorHandler(new org.xml.sax.helpers.DefaultHandler() {
+                @Override public void fatalError(org.xml.sax.SAXParseException error)
+                        throws org.xml.sax.SAXException { throw error; }
+            });
+            final var doc = parser.parse(path.toFile());
             final NodeList testcases = doc.getElementsByTagName("testcase");
             for (int i = 0; i < testcases.getLength(); i++) {
                 final Element tc = (Element) testcases.item(i);
