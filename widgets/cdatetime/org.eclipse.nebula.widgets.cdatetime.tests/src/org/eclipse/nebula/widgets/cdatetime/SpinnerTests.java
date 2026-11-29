@@ -7,12 +7,14 @@ import org.eclipse.nebula.cwt.v.VNative;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.widgets.Spinner;
+import org.eclipse.swt.widgets.Listener;
 
 public class SpinnerTests extends AbstractVTestCase {
 
 	private CdtTester tester;
 	private static final int STEPPER_QUARTERS = 4;
-	private static final int GTK_DECREMENT_QUARTERS_FROM_RIGHT = 3;
+	private static final int GTK_INCREMENT_QUARTERS_FROM_RIGHT = 2;
+	private static final int GTK_DECREMENT_QUARTERS_FROM_RIGHT = 6;
 
 	@Override
 	protected void setUp() throws Exception {
@@ -76,7 +78,9 @@ public class SpinnerTests extends AbstractVTestCase {
 	 */
 	private static Point nativeStepperCenter(Point size, boolean gtk, boolean increase) {
 		int quarter = Math.max(1, size.y / STEPPER_QUARTERS);
-		int x = size.x - (gtk && !increase ? GTK_DECREMENT_QUARTERS_FROM_RIGHT * quarter : quarter);
+		int x = size.x - (gtk
+				? (increase ? GTK_INCREMENT_QUARTERS_FROM_RIGHT : GTK_DECREMENT_QUARTERS_FROM_RIGHT) * quarter
+				: quarter);
 		int y = gtk ? size.y / 2 : (increase ? quarter : size.y - quarter);
 		if (x <= 0 || x >= size.x || y <= 0 || y >= size.y) {
 			throw new AssertionError("native Spinner stepper outside " + size);
@@ -96,13 +100,24 @@ public class SpinnerTests extends AbstractVTestCase {
 					+ " screen=" + screen[0] + " selection=" + control.getSelection()
 					+ " focus=" + control.getDisplay().getFocusControl());
 		});
-		moveTo(screen[0].x, screen[0].y);
-		syncExec(() -> System.out.println("CDATETIME_NATIVE_POINTER_DIAG expected="
-				+ screen[0] + " actual=" + spinner.getControl().getDisplay().getCursorLocation()));
-		click();
-		syncExec(() -> System.out.println("CDATETIME_NATIVE_AFTER_DIAG selection="
-				+ spinner.getControl().getSelection() + " focus="
-				+ spinner.getControl().getDisplay().getFocusControl()));
+		final int[] nativeSelections = {0};
+		final Listener probe = event -> {
+			nativeSelections[0]++;
+			System.out.println("CDATETIME_NATIVE_SELECTION_EVENT count=" + nativeSelections[0]
+					+ " value=" + spinner.getControl().getSelection());
+		};
+		syncExec(() -> spinner.getControl().addListener(SWT.Selection, probe));
+		try {
+			moveTo(screen[0].x, screen[0].y);
+			syncExec(() -> System.out.println("CDATETIME_NATIVE_POINTER_DIAG expected="
+					+ screen[0] + " actual=" + spinner.getControl().getDisplay().getCursorLocation()));
+			click();
+		} finally {
+			syncExec(() -> spinner.getControl().removeListener(SWT.Selection, probe));
+		}
+		syncExec(() -> System.out.println("CDATETIME_NATIVE_AFTER_DIAG nativeEvents="
+				+ nativeSelections[0] + " selection=" + spinner.getControl().getSelection()
+				+ " focus=" + spinner.getControl().getDisplay().getFocusControl()));
 	}
 
 	public void testNativeSpinnerStepperGeometry() {
@@ -111,8 +126,8 @@ public class SpinnerTests extends AbstractVTestCase {
 		Point gtkDown = nativeStepperCenter(bounds, true, false);
 		Point winUp = nativeStepperCenter(bounds, false, true);
 		Point winDown = nativeStepperCenter(bounds, false, false);
-		assertEquals(114, gtkUp.x);
-		assertEquals(102, gtkDown.x);
+		assertEquals(108, gtkUp.x);
+		assertEquals(84, gtkDown.x);
 		assertEquals(12, gtkUp.y);
 		assertEquals(12, gtkDown.y);
 		assertEquals(114, winUp.x);
