@@ -70,7 +70,12 @@ class GridCellSpanManager {
 					+ (rectangleToConsume.width - 1)
 					&& rowIndex >= (rectangleToConsume.y
 							+ rectangleToConsume.height - 1)) {
-				this.listOfCellSpanRectangles.remove(rectangleToConsume);
+				if (this.listOfCellSpanRectangles.remove(rectangleToConsume)
+						&& this.lastUsedCellSpanRectangle == rectangleToConsume) {
+					// Do not retain a consumed hit: a different overlapping span
+					// can be installed at this coordinate before the next lookup.
+					this.lastUsedCellSpanRectangle = null;
+				}
 			}
 		}
 	}
