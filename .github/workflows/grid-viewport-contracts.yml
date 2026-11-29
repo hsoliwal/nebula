@@ -8,6 +8,7 @@ on:
       - 'releng/third-party/**'
       - '.mvn/**'
       - 'pom.xml'
+      - 'releng/verification/grid-viewport/**'
       - '.github/workflows/grid-viewport-contracts.yml'
   workflow_dispatch:
 permissions:
@@ -157,3 +158,52 @@ jobs:
             widgets/grid/org.eclipse.nebula.widgets.grid.test/hs_err_pid*.log
             widgets/grid/org.eclipse.nebula.widgets.grid.test/replay_pid*.log
             ${{ github.workspace }}/grid-native-pixels-${{ matrix.mode }}/*.png
+
+  mode-delta-report:
+    # A diagnostic even when one/both native suites fail; never change their
+    # status or treat an original-mode failure as a viewport pass.
+    needs: gtk-ui-contract
+    if: ${{ always() && github.repository == 'hsoliwal/nebula' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Download original JVM native JUnit reports
+        uses: actions/download-artifact@v4
+        with:
+          name: grid-viewport-contracts-original
+          path: ${{ runner.temp }}/grid-mode/original
+      - name: Download viewport JVM native JUnit reports
+        uses: actions/download-artifact@v4
+        with:
+          name: grid-viewport-contracts-viewport
+          path: ${{ runner.temp }}/grid-mode/viewport
+      - name: Verify differential report semantics then compare the actual XML
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_dir=releng/verification/grid-viewport
+          out="$RUNNER_TEMP/grid-mode"
+          mkdir -p "$out/classes"
+          javac --release 21 -Xlint:all -Werror -d "$out/classes" \
+            "$source_dir/GridModeDeltaReport.java" \
+            "$source_dir/GridModeDeltaReportTest.java"
+          java -ea -cp "$out/classes" \
+            org.eclipse.nebula.widgets.grid.verification.GridModeDeltaReportTest
+          java -cp "$out/classes" \
+            org.eclipse.nebula.widgets.grid.verification.GridModeDeltaReport \
+            "$out/original" "$out/viewport" "$out/comparison.md"
+          cat "$out/comparison.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve complete original-vs-viewport diagnostic
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: grid-original-viewport-comparison
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/grid-mode/comparison.md
