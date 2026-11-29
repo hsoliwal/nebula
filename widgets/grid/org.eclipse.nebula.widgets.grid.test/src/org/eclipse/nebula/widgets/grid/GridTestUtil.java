@@ -18,8 +18,14 @@ import java.io.IOException;
 import java.io.InputStream;
 
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Image;
+import org.eclipse.swt.graphics.Rectangle;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.ScrollBar;
+import org.eclipse.swt.widgets.Scrollable;
 
 
 public class GridTestUtil {
@@ -149,6 +155,109 @@ public class GridTestUtil {
       if( grid.paintPasses != seen ) {
         seen = grid.paintPasses;
         quietSince = System.nanoTime();
+      }
+    }
+  }
+
+  /**
+   * Brings Grids that a test compares side by side to the state each one has after the platform
+   * painted it: the paint is where stock Grid sizes its scroll bars, and the client area those bars
+   * leave is the one GTK allocated. Each Grid is painted the way the platform paints it (a Paint
+   * event over its whole client area, into an image), as often as that paint changes the visibility
+   * of a scroll bar, with the event loop running in between. The Grids may come from Grid builds of
+   * other class loaders (GridViewportDifferential_Test): they are taken as SWT controls.
+   * <p>
+   * Differential tests open both sides at the same place, so on X11 (no compositor) the covered
+   * shell never receives an expose: its Grid painted only when the test printed it, while the other
+   * one painted from GTK's frame clock whenever the queue ran empty. Their scroll bars, the client
+   * areas derived from them (on X11 SWT reads the last GTK allocation, which follows a scroll bar
+   * change one frame later) and the SetData requests of the paint then depended on timing, not on
+   * the Grids: a plain readAndDispatch drain returns before GTK paints or allocates. win32 painted
+   * both sides inside the drain, which this restores on every platform.
+   * </p>
+   *
+   * @param display the display of the Grids
+   * @param grids   the Grids compared, as controls; disposed ones are left out
+   */
+  public static void settleAsPainted( Display display, Control... grids ) {
+    runEventLoop( display, 40 );
+    for( int round = 0; round < 4; round++ ) {
+      String before = scrollBarVisibility( grids );
+      for( Control grid : grids ) {
+        paintAsThePlatform( grid );
+      }
+      if( before.equals( scrollBarVisibility( grids ) ) ) {
+        runEventLoop( display, 0 );
+        return;
+      }
+      // a bar appeared or went: GTK allocates the new client area one frame later
+      runEventLoop( display, 40 );
+    }
+  }
+
+  /** Paints a Grid as the platform's paint of its whole client area does, into an image. */
+  public static void paintAsThePlatform( Control grid ) {
+    if( grid.isDisposed() || !( grid instanceof Scrollable ) ) {
+      return;
+    }
+    Rectangle area = ( ( Scrollable )grid ).getClientArea();
+    int width = Math.max( 1, area.width );
+    int height = Math.max( 1, area.height );
+    Image image = new Image( grid.getDisplay(), width, height );
+    try {
+      GC gc = new GC( image );
+      try {
+        // what the window's background erase does before the paint event
+        gc.setBackground( grid.getBackground() );
+        gc.fillRectangle( 0, 0, width, height );
+        Event event = new Event();
+        event.gc = gc;
+        event.width = width;
+        event.height = height;
+        grid.notifyListeners( SWT.Paint, event );
+      } finally {
+        gc.dispose();
+      }
+    } finally {
+      image.dispose();
+    }
+  }
+
+  private static String scrollBarVisibility( Control... grids ) {
+    StringBuilder visibility = new StringBuilder();
+    for( Control grid : grids ) {
+      if( !grid.isDisposed() && grid instanceof Scrollable ) {
+        visibility.append( visible( ( ( Scrollable )grid ).getVerticalBar() ) )
+          .append( visible( ( ( Scrollable )grid ).getHorizontalBar() ) );
+      }
+      visibility.append( '|' );
+    }
+    return visibility.toString();
+  }
+
+  private static char visible( ScrollBar bar ) {
+    return bar == null ? '-' : bar.getVisible() ? 'v' : 'h';
+  }
+
+  /*
+   * Dispatches what is queued and then keeps the event loop running for the given milliseconds, so
+   * GTK's frame clock (layout and paint after the queue ran empty) gets its turn. A fixed span, not
+   * "until no event came": the workbench of the UI harness has timers of its own.
+   */
+  private static void runEventLoop( Display display, long millis ) {
+    long end = System.nanoTime() + millis * 1_000_000L;
+    for( ;; ) {
+      while( display.readAndDispatch() ) {
+        // drain
+      }
+      if( System.nanoTime() >= end ) {
+        return;
+      }
+      try {
+        Thread.sleep( 4 );
+      } catch( InterruptedException interrupted ) {
+        Thread.currentThread().interrupt();
+        return;
       }
     }
   }

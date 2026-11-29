@@ -15,6 +15,7 @@
 package org.eclipse.nebula.widgets.grid;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.util.logging.Logger;
@@ -187,12 +188,12 @@ public class GridViewportDelta_Test {
 			for (int i = 0; i < order.length; i++) {
 				rotated[i] = order[(i + 1) % order.length];
 			}
-			steps += step("rotate order", () -> grid.setColumnOrder(rotated), rebuilds, replans);
+			steps += orderStep("rotate order", rotated, rebuilds, replans);
 			final int[] swapped = grid.getColumnOrder();
 			final int first = swapped[0];
 			swapped[0] = swapped[1];
 			swapped[1] = first;
-			steps += step("swap first two", () -> grid.setColumnOrder(swapped), rebuilds, replans);
+			steps += orderStep("swap first two", swapped, rebuilds, replans);
 			steps += step("scroll right", () -> scroll(grid.getHorizontalBar(), pixels), rebuilds, replans);
 		}
 		LOG.info("GridViewportDelta_Test: " + steps
@@ -234,6 +235,24 @@ public class GridViewportDelta_Test {
 		assertEquals("row index rebuilds after " + what, rebuilds, grid.fullRebuildCount());
 		assertEquals("column re-plans after " + what, replans, grid.fullReplanCount());
 		return 1;
+	}
+
+	/*
+	 * A new column order. The default mode repaints the moved columns at once. The original mode keeps
+	 * stock's setColumnOrder, which invalidates nothing (GridColumnMetricsViewport_Test): the window
+	 * keeps the old order, as it does in a stock application, until the application asks for a paint.
+	 * That stock answer is checked, then the step repaints and is held to the window-equals-paint and
+	 * no-re-plan gates of every other step.
+	 */
+	private int orderStep(final String what, final int[] order, final int rebuilds, final int replans) {
+		if (GridTestUtil.fixesUpstreamDefects()) {
+			return step(what, () -> grid.setColumnOrder(order), rebuilds, replans);
+		}
+		grid.setColumnOrder(order);
+		flush();
+		assertFalse(what + ": stock's setColumnOrder leaves the window in the old order",
+				GridScrollPaint_Test.sameClientArea(grid, GridScrollPaint_Test.screen(grid), GridScrollPaint_Test.print(grid)));
+		return step(what + ", repainted by the application", grid::redraw, rebuilds, replans);
 	}
 
 	private static void scroll(final ScrollBar bar, final int value) {

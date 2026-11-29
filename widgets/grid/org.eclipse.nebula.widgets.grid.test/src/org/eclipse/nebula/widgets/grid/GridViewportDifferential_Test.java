@@ -415,8 +415,15 @@ public class GridViewportDifferential_Test {
 		}
 	}
 
-	/* number of differing pixels and their bounding box */
+	/* number of differing pixels and their bounding box (and both sizes when they differ) */
 	static String difference(final ImageData expected, final ImageData actual) {
+		final String sizes = expected.width == actual.width && expected.height == actual.height ? ""
+				: "; sizes differ: expected " + expected.width + "x" + expected.height + ", actual " + actual.width + "x"
+						+ actual.height;
+		return pixelDifference(expected, actual) + sizes;
+	}
+
+	private static String pixelDifference(final ImageData expected, final ImageData actual) {
 		int count = 0, left = Integer.MAX_VALUE, top = Integer.MAX_VALUE, right = -1, bottom = -1;
 		for (int y = 0; y < Math.min(expected.height, actual.height); y++) {
 			for (int x = 0; x < Math.min(expected.width, actual.width); x++) {
@@ -445,10 +452,29 @@ public class GridViewportDifferential_Test {
 		drain();
 	}
 
+	/*
+	 * Processes what the operation queued and lets both Grids paint, as the platform does once its
+	 * queue is empty: answers are compared in the state each Grid has after its paint. A plain
+	 * readAndDispatch drain sufficed on win32, which painted both shells inside it; on GTK3 it
+	 * returned before the frame clock painted, the covered stock shell never painted at all, and the
+	 * scroll bars, client areas and SetData requests compared depended on timing
+	 * (GridTestUtil.settleAsPainted).
+	 */
 	private void drain() {
-		while (display.readAndDispatch()) {
-			// paint and process what the operation queued
+		GridTestUtil.settleAsPainted(display, grids());
+	}
+
+	/* the Grid of each side: the driver makes it a child of its shell, next to the focus holder */
+	private org.eclipse.swt.widgets.Control[] grids() {
+		final java.util.List<org.eclipse.swt.widgets.Control> grids = new java.util.ArrayList<>();
+		for (final Shell shell : new Shell[] { stockShell, viewportShell }) {
+			for (final org.eclipse.swt.widgets.Control child : shell.getChildren()) {
+				if (!(child instanceof Button)) {
+					grids.add(child);
+				}
+			}
 		}
+		return grids.toArray(new org.eclipse.swt.widgets.Control[0]);
 	}
 
 	/* Preserve the legacy latest-frame alias and every bounded diagnostic failure. */

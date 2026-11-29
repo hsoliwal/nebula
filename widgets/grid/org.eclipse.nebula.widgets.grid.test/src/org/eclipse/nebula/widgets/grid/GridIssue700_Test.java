@@ -59,15 +59,26 @@ public class GridIssue700_Test {
 		for (int i = 0; i < rows; i++) {
 			new GridItem(grid, SWT.NONE).setText("row " + i);
 		}
-		// the tallest Grid that still needs the vertical scroll bar for all rows: one row less fits
-		int height = 400;
-		grid.setBounds(10, 10, 200, height);
+		// the tallest Grid that still needs the vertical scroll bar for all rows: one row less fits.
+		// The bar shows below one threshold height, which a bisection finds; every probe lets the Grid
+		// paint, where stock sizes its scroll bars (on GTK3 from the frame clock, see settle)
+		int fits = 400;
+		int needs = 20;
+		grid.setBounds(10, 10, 200, fits);
 		settle(grid);
-		while (!grid.getVerticalBar().getVisible() && height > 20) {
-			height--;
+		assertFalse("precondition: all rows fit at " + fits, grid.getVerticalBar().getVisible());
+		while (fits - needs > 1) {
+			final int height = (fits + needs) / 2;
 			grid.setBounds(10, 10, 200, height);
 			settle(grid);
+			if (grid.getVerticalBar().getVisible()) {
+				needs = height;
+			} else {
+				fits = height;
+			}
 		}
+		grid.setBounds(10, 10, 200, needs);
+		settle(grid);
 		assertTrue("precondition: vertical scroll bar shown", grid.getVerticalBar().getVisible());
 
 		final GridItem last = grid.getItem(rows - 1);
@@ -76,10 +87,11 @@ public class GridIssue700_Test {
 		final Text text = new Text(grid, SWT.NONE);
 		editor.setEditor(text, last, 0);
 		grid.showItem(last);
-		flush();
+		settle(grid);
 
 		last.dispose(); // threw IllegalArgumentException("Index out of bounds") before the fix
-		flush();
+		// the paint after the removal hides the bar (stock sizes its bars there) and lays the editor out
+		settle(grid);
 
 		assertEquals(rows - 1, grid.getItemCount());
 		assertFalse("the scroll bar was hidden by the removal", grid.getVerticalBar().getVisible());
@@ -87,16 +99,16 @@ public class GridIssue700_Test {
 		assertEquals("editor of the removed item is parked off screen", new Point(0, 0), text.getSize());
 	}
 
+	/*
+	 * Lets the Grid paint once more. A readAndDispatch drain is not enough on GTK3: Control.update()
+	 * only flushes X11 exposes and GTK paints from its frame clock after the queue ran empty, so the
+	 * original mode (stock, which sizes its scroll bars in its paint) never showed the bar and the
+	 * precondition failed at every height (GridTestUtil.awaitGridPaints).
+	 */
 	private void settle(final Grid grid) {
-		flush();
+		final int paints = grid.paintPasses;
 		grid.redraw();
 		grid.update();
-		flush();
-	}
-
-	private void flush() {
-		while (display.readAndDispatch()) {
-			// drain
-		}
+		GridTestUtil.awaitGridPaints(display, grid, paints + 1);
 	}
 }

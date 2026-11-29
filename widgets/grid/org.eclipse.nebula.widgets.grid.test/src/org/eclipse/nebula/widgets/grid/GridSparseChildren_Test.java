@@ -76,7 +76,9 @@ public class GridSparseChildren_Test {
 				log.append(step).append(": ").append(java.util.Arrays.toString(op)).append('\n');
 				final String expected = eager.apply(op);
 				final String actual = sparse.apply(op);
-				flush();
+				// both sides painted, as win32 paints both shells in a drain: on GTK3 only the shell on
+				// top painted, from the frame clock, and its SetData requests raced the comparison
+				GridTestUtil.settleAsPainted(display, eager.grid, sparse.grid);
 				final String expectedState = expected + " | " + eager.state();
 				assertEquals("step " + step + "\n" + log, expectedState, actual + " | " + sparse.state());
 				log.append("   = ").append(expectedState, 0, Math.min(200, expectedState.length())).append('\n');

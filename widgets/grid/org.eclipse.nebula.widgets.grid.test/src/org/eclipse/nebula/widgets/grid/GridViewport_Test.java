@@ -174,20 +174,37 @@ public class GridViewport_Test {
 		}
 	}
 
+	/*
+	 * Both Grids painted, as win32 paints both shells in a drain: the stock shell lies under this one,
+	 * so on GTK3 only this Grid painted (from the frame clock) and the bars compared depended on
+	 * timing (GridTestUtil.settleAsPainted)
+	 */
+	private void settleBoth(final Shell stockShell) {
+		final java.util.List<org.eclipse.swt.widgets.Control> grids = new java.util.ArrayList<>();
+		for (final Shell side : new Shell[] { stockShell, shell }) {
+			for (final org.eclipse.swt.widgets.Control child : side.getChildren()) {
+				if (!(child instanceof Text)) {
+					grids.add(child);
+				}
+			}
+		}
+		GridTestUtil.settleAsPainted(display, grids.toArray(new org.eclipse.swt.widgets.Control[0]));
+	}
+
 	private void largeTreeScript(final Function<int[], Object> stock, final Function<int[], Object> viewport,
 			final Shell stockShell) {
 		stockShell.open();
 		shell.open();
-		settle();
+		settleBoth(stockShell);
 		final int[][] script = { { 0, 99_900, 0, 0 }, { 0, 99_500, 0, 0 }, { 15, 99_903, 0, 21 }, { 2, 99_480, 0, 0 },
 				{ 3, 99_950, 0, 0 }, { 4, 99_904, 0, 0 }, { 20, 0, 1, 0 }, { 21, 0, 3, 1 } };
 		for (final int[] op : script) {
 			assertEquals(Arrays.toString(op), stock.apply(op), viewport.apply(op));
-			settle();
+			settleBoth(stockShell);
 			final int[] state = { GridDifferentialDriver.STATE, 0, 0, 0 };
 			assertEquals(Arrays.toString(op), stock.apply(state), viewport.apply(state));
 		}
-		settle();
+		settleBoth(stockShell);
 		final int[] pixels = { GridDifferentialDriver.PIXELS, 0, 0, 0 };
 		final ImageData expected = (ImageData) stock.apply(pixels);
 		final ImageData actual = (ImageData) viewport.apply(pixels);

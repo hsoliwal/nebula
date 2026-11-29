@@ -68,8 +68,7 @@ public class GridScrollbarSettle_Test {
 			final int h = 400 + random.nextInt(300);
 			settled.setSize(w, h);
 			measured.setSize(w, h);
-			settle(settled);
-			settle(measured);
+			settle(settled, measured);
 			assertBars("size " + w + "x" + h, measured.getVerticalBar(), settled.getVerticalBar());
 			assertBars("size " + w + "x" + h, measured.getHorizontalBar(), settled.getHorizontalBar());
 		}
@@ -97,11 +96,14 @@ public class GridScrollbarSettle_Test {
 		return grid;
 	}
 
-	private void settle(final Grid grid) {
-		grid.redraw();
-		grid.update();
-		while (display.readAndDispatch()) {
-			// drain
-		}
+	/*
+	 * Both Grids painted after the resize, as often as a paint shows or hides a bar. A redraw, update
+	 * and readAndDispatch drain painted both on win32; on GTK3 update() paints nothing, the frame clock
+	 * paints after the drain returned, and on X11 without a window manager both shells open at the
+	 * same place, so the covered one never painted: the original mode (stock sizes its bars in its
+	 * paint) compared bars of earlier sizes (GridTestUtil.settleAsPainted).
+	 */
+	private void settle(final Grid... grids) {
+		GridTestUtil.settleAsPainted(display, grids);
 	}
 }
