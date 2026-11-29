@@ -296,8 +296,41 @@ public abstract class AbstractVTestCase extends TestCase {
 		Event event = new Event();
 		event.type = SWT.KeyDown;
 		event.character = character;
-		display.post(event);
+		event.keyCode = keyCodeOf(character);
+		postOnUiThread(event);
 		pause(delay);
+	}
+
+	/*
+	 * SWT also names these characters as key codes. Display.post on win32 maps such a character to
+	 * its virtual key itself; on GTK it takes the keyval from the key code and otherwise uses the
+	 * character as the keyval, which for a control character is not the key's keysym (TAB is 0x09,
+	 * GDK_Tab is 0xff09), so the posted key is no Tab, Return, ... and causes no traversal. Posting
+	 * the key code as well sends the same key on every platform. LF has no key of its own (win32
+	 * post refuses it), so it keeps the character only.
+	 */
+	private static int keyCodeOf(char character) {
+		switch (character) {
+		case SWT.BS:
+		case SWT.TAB:
+		case SWT.CR:
+		case SWT.ESC:
+		case SWT.DEL:
+			return character;
+		default:
+			return 0;
+		}
+	}
+
+	/*
+	 * Display.post on GTK builds and queues a GdkEvent (gdk_event_put, keymap lookups); GDK is not
+	 * thread-safe, and the test body runs on its own thread while the UI thread runs the event loop.
+	 * Posting from the test thread raced with that loop (a GLib hash table assertion aborted the
+	 * test JVM in ButtonFocusTests). Post on the UI thread, as the mouse moves here already do; the
+	 * event is dispatched by the next processEvents, as before. On win32 post is SendInput either way.
+	 */
+	private void postOnUiThread(Event event) {
+		syncExec(() -> display.post(event));
 	}
 
 	public void keyDown(int keyCode) {
@@ -305,7 +338,7 @@ public abstract class AbstractVTestCase extends TestCase {
 		Event event = new Event();
 		event.type = SWT.KeyDown;
 		event.keyCode = keyCode;
-		display.post(event);
+		postOnUiThread(event);
 		pause(delay);
 	}
 
@@ -345,7 +378,8 @@ public abstract class AbstractVTestCase extends TestCase {
 		Event event = new Event();
 		event.type = SWT.KeyUp;
 		event.character = character;
-		display.post(event);
+		event.keyCode = keyCodeOf(character);
+		postOnUiThread(event);
 		pause(delay);
 	}
 
@@ -354,7 +388,7 @@ public abstract class AbstractVTestCase extends TestCase {
 		Event event = new Event();
 		event.type = SWT.KeyUp;
 		event.keyCode = keyCode;
-		display.post(event);
+		postOnUiThread(event);
 		pause(delay);
 	}
 
@@ -391,7 +425,7 @@ public abstract class AbstractVTestCase extends TestCase {
 		event.button = button;
 		// event.stateMask = stateMask;
 		// event.data = VTracker.getActiveControl();
-		display.post(event);
+		postOnUiThread(event);
 		pause(delay);
 	}
 
@@ -415,7 +449,7 @@ public abstract class AbstractVTestCase extends TestCase {
 		event.button = button;
 		// event.stateMask = stateMask;
 		// event.data = VTracker.getActiveControl();
-		display.post(event);
+		postOnUiThread(event);
 		pause(delay);
 	}
 

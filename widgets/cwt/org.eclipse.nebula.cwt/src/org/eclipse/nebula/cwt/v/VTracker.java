@@ -11,6 +11,7 @@
 * Contributors:
 *    Jeremy Dowdall <jeremyd@aspencloud.com> - initial API and implementation
 *    Thorsten Hake <mail@thorsten-hake.com> - Fix for https://bugs.eclipse.org/bugs/show_bug.cgi?id=419447
+*    Hitesh Soliwal (Synexia) - a VCanvas focus host gets the focus only for a shown, enabled virtual control
 *****************************************************************************/
 
 package org.eclipse.nebula.cwt.v;
@@ -316,10 +317,20 @@ public class VTracker implements DisposeListener {
 	}
 
 	private VControl getNewFocus(VPanel panel) {
+		Composite host = panel.getComposite();
+		return getNewFocus(panel, host instanceof VCanvas && ((VCanvas) host).isFocusHost());
+	}
+
+	/**
+	 * The first virtual control of the panel that takes the focus: not NO_FOCUS and, for the panel of a
+	 * {@link VCanvas} focus host (shownOnly), also visible, enabled and not a spacer, so that keyboard
+	 * traversal into the canvas never stops on a control that cannot be seen or used.
+	 */
+	static VControl getNewFocus(VPanel panel, boolean shownOnly) {
 		for(VControl child : panel.getChildren()) {
-			if(!child.hasStyle(SWT.NO_FOCUS)) {
+			if(!child.hasStyle(SWT.NO_FOCUS) && (!shownOnly || isShown(child))) {
 				if(child instanceof VPanel) {
-					VControl newFocus = getNewFocus((VPanel) child);
+					VControl newFocus = getNewFocus((VPanel) child, shownOnly);
 					if(newFocus != null) {
 						return newFocus;
 					}
@@ -329,6 +340,10 @@ public class VTracker implements DisposeListener {
 			}
 		}
 		return null;
+	}
+
+	private static boolean isShown(VControl control) {
+		return control.getVisible() && control.getEnabled() && control.getType() != VControl.Type.Spacer;
 	}
 	
 	boolean setFocusControl(VControl control) {
