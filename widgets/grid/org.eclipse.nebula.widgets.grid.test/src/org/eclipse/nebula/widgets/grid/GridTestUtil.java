@@ -163,8 +163,8 @@ public class GridTestUtil {
    * Brings Grids that a test compares side by side to the state each one has after the platform
    * painted it: the paint is where stock Grid sizes its scroll bars, and the client area those bars
    * leave is the one GTK allocated. Each Grid is painted the way the platform paints it (a Paint
-   * event over its whole client area, into an image), as often as that paint changes the visibility
-   * of a scroll bar, with the event loop running in between. The Grids may come from Grid builds of
+   * event over its whole client area, into an image), as often as that paint changes a scroll bar
+   * or finds another client area, with the event loop running in between. The Grids may come from Grid builds of
    * other class loaders (GridViewportDifferential_Test): they are taken as SWT controls.
    * <p>
    * Differential tests open both sides at the same place, so on X11 (no compositor) the covered
@@ -181,16 +181,18 @@ public class GridTestUtil {
    */
   public static void settleAsPainted( Display display, Control... grids ) {
     runEventLoop( display, 40 );
-    for( int round = 0; round < 4; round++ ) {
-      String before = scrollBarVisibility( grids );
+    for( int round = 0; round < 8; round++ ) {
+      String before = geometry( grids );
       for( Control grid : grids ) {
         paintAsThePlatform( grid );
       }
-      if( before.equals( scrollBarVisibility( grids ) ) ) {
+      if( before.equals( geometry( grids ) ) ) {
+        // a paint that changed no scroll bar and found no other client area: nothing is owed
         runEventLoop( display, 0 );
         return;
       }
-      // a bar appeared or went: GTK allocates the new client area one frame later
+      // a bar appeared, went or changed: GTK allocates a new client area one frame later, and the
+      // Grid measures its bars again on it in its next paint
       runEventLoop( display, 40 );
     }
   }
@@ -223,20 +225,28 @@ public class GridTestUtil {
     }
   }
 
-  private static String scrollBarVisibility( Control... grids ) {
-    StringBuilder visibility = new StringBuilder();
+  /* the client area and both scroll bars (visibility, selection, maximum, thumb) of each Grid */
+  private static String geometry( Control... grids ) {
+    StringBuilder geometry = new StringBuilder();
     for( Control grid : grids ) {
       if( !grid.isDisposed() && grid instanceof Scrollable ) {
-        visibility.append( visible( ( ( Scrollable )grid ).getVerticalBar() ) )
-          .append( visible( ( ( Scrollable )grid ).getHorizontalBar() ) );
+        Scrollable scrollable = ( Scrollable )grid;
+        geometry.append( scrollable.getClientArea() );
+        bar( geometry, scrollable.getVerticalBar() );
+        bar( geometry, scrollable.getHorizontalBar() );
       }
-      visibility.append( '|' );
+      geometry.append( '|' );
     }
-    return visibility.toString();
+    return geometry.toString();
   }
 
-  private static char visible( ScrollBar bar ) {
-    return bar == null ? '-' : bar.getVisible() ? 'v' : 'h';
+  private static void bar( StringBuilder geometry, ScrollBar bar ) {
+    if( bar == null ) {
+      geometry.append( " -" );
+    } else {
+      geometry.append( ' ' ).append( bar.getVisible() ).append( ' ' ).append( bar.getSelection() ).append( '/' )
+        .append( bar.getMaximum() ).append( '/' ).append( bar.getThumb() );
+    }
   }
 
   /*
