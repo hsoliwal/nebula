@@ -257,6 +257,7 @@ public class GridScrollPaint_Test {
 	 */
 	private void assertPaintedLikeSettled(final Grid grid, final String step) {
 		final int before = setData;
+		awaitScrollFrame(grid);
 		final GridSwtScreenshotCapture.ScrollPaintFrame nowFrame = capture(grid);
 		final ImageData now = nowFrame.pixels;
 		final int answered = setData - before;
@@ -286,6 +287,36 @@ public class GridScrollPaint_Test {
 		assertEquals(step + ": blank rows after settling", 0, blankRows(grid, settled));
 		previous = settled;
 		previousFrame = settledFrame;
+	}
+
+	private static final boolean GTK = "gtk".equals(SWT.getPlatform());
+
+	/*
+	 * The window "right after" a scroll. On win32 the Grid's Control.update() after its blit paints the
+	 * damage of the scroll synchronously, so the window is captured at once. On GTK3 Control.update()
+	 * only flushes queued X11 exposes (stock SWT 3.135, Control.update(boolean, boolean)) and GTK paints
+	 * from its frame clock once the event queue ran empty: no GTK3 window shows a scroll before that
+	 * frame. There the window right after the scroll is the window after the scroll's own frame, the
+	 * first Grid paint after it; no later paint is waited for, so moved pixels in the wrong place, a
+	 * strip left unpainted or rows without their data are still caught. The test thread ran no event
+	 * loop since the scroll, so the Grid's paint count now is the one before that frame.
+	 */
+	private static void awaitScrollFrame(final Grid grid) {
+		if (!GTK) {
+			return;
+		}
+		final int passes = grid.paintPasses;
+		final long deadline = System.nanoTime() + 1_000_000_000L;
+		while (grid.paintPasses == passes && System.nanoTime() < deadline) {
+			if (!grid.getDisplay().readAndDispatch()) {
+				try {
+					Thread.sleep(2);
+				} catch (final InterruptedException e) {
+					Thread.currentThread().interrupt();
+					return;
+				}
+			}
+		}
 	}
 
 	static boolean sameClientArea(final Grid grid, final ImageData a, final ImageData b) {
@@ -462,6 +493,7 @@ public class GridScrollPaint_Test {
 			bar.setSelection(value);
 			bar.notifyListeners(SWT.Selection, new Event());
 			if (grid.hBlitScrollCount > before) {
+				awaitScrollFrame(grid);
 				assertScreenIsPaint(grid, "hbar " + value + ", right after the blit");
 			}
 			settle();
@@ -485,6 +517,7 @@ public class GridScrollPaint_Test {
 			bar.setSelection(value);
 			bar.notifyListeners(SWT.Selection, new Event());
 			if (grid.blitScrollCount > before) {
+				awaitScrollFrame(grid);
 				assertScreenIsPaint(grid, label + ", scroll bar " + value + ", right after the blit");
 			}
 			settle();
@@ -599,6 +632,7 @@ public class GridScrollPaint_Test {
 			bar.setSelection(value);
 			bar.notifyListeners(SWT.Selection, new Event());
 			assertEquals("scroll bar " + value + " under a hover change: blit scrolls", blits + 1, grid.blitScrollCount);
+			awaitScrollFrame(grid);
 			assertScreenIsPaint(grid, "scroll bar " + value + " under a hover change, right after the blit");
 			settle();
 			assertScreenIsPaint(grid, "scroll bar " + value + " under a hover change, settled");

@@ -13,8 +13,11 @@ package org.eclipse.nebula.widgets.grid;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.ImageData;
@@ -74,14 +77,40 @@ public class GridStyleColour_Test {
 		step("setLineColor", () -> grid.setLineColor(display.getSystemColor(SWT.COLOR_RED)));
 		grid.setCellSelection(new Point(1, 2));
 		spin();
-		step("setCellHeaderSelectionBackground",
-				() -> grid.setCellHeaderSelectionBackground(display.getSystemColor(SWT.COLOR_BLUE)));
+		/*
+		 * The test's own colour, not Display.getSystemColor(SWT.COLOR_BLUE): the original mode keeps
+		 * stock's dispose of the cell header selection background in use, which disposed the shared
+		 * system blue for every later test of the JVM (GridRowDelta_Test and GridGCProxy_Test then
+		 * failed with "Argument not valid" in GC.setForeground and GridItem.setForeground).
+		 */
+		final Color blue = new Color(display, 0, 0, 255);
+		step("setCellHeaderSelectionBackground", () -> grid.setCellHeaderSelectionBackground(blue));
 
 		paints = 0;
 		grid.setLineColor(display.getSystemColor(SWT.COLOR_RED));
-		grid.setCellHeaderSelectionBackground(display.getSystemColor(SWT.COLOR_BLUE));
+		grid.setCellHeaderSelectionBackground(new Color(display, 0, 0, 255));
 		spin();
 		assertEquals("the colours in use paint nothing", 0, paints);
+	}
+
+	/*
+	 * The default cell header selection background is the Grid's own colour; a colour given to
+	 * setCellHeaderSelectionBackground stays the caller's. The default mode disposes only its own
+	 * colour; the original mode keeps stock, which disposes the colour in use and never its default.
+	 */
+	@Test
+	public void aCallersCellHeaderSelectionBackgroundOutlivesTheGrid() {
+		final Color own = grid.getCellHeaderSelectionBackground();
+		final Color callers = new Color(display, 10, 20, 200);
+		grid.setCellHeaderSelectionBackground(callers);
+		grid.dispose();
+		if (GridTestUtil.fixesUpstreamDefects()) {
+			assertFalse("the caller's colour is not the Grid's to dispose", callers.isDisposed());
+			assertTrue("the Grid disposes its own default colour", own.isDisposed());
+		} else {
+			assertTrue("stock disposes the colour in use, the caller's", callers.isDisposed());
+			assertFalse("stock never disposes the default it replaced", own.isDisposed());
+		}
 	}
 
 	private void step(final String name, final Runnable change) {

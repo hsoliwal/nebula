@@ -18,8 +18,15 @@ import java.io.IOException;
 import java.io.InputStream;
 
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Image;
+import org.eclipse.swt.graphics.Rectangle;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.Listener;
+import org.eclipse.swt.widgets.ScrollBar;
+import org.eclipse.swt.widgets.Scrollable;
 
 
 public class GridTestUtil {
@@ -150,6 +157,173 @@ public class GridTestUtil {
         seen = grid.paintPasses;
         quietSince = System.nanoTime();
       }
+    }
+  }
+
+  /** Whether SWT runs on GTK, where the platform paints from its frame clock (see awaitGridPaints). */
+  private static final boolean GTK = "gtk".equals( SWT.getPlatform() );
+
+  /**
+   * Brings Grids that a test compares side by side to the state each one has once the platform
+   * painted what it invalidated. The scroll bars are sized in the paint (stock and viewport mode
+   * alike), and on GTK the client area they leave is the one GTK allocated.
+   * <p>
+   * The candidates, the Grids under test, are painted by the platform only. A Grid that forgets to
+   * invalidate after a change therefore keeps its old scroll bars, and the comparison sees it. On
+   * GTK this waits for their frames: the event loop runs until no compared Grid painted for
+   * 50 ms (FRAME_QUIET_MILLIS), three frame intervals. A pending frame comes within one interval
+   * once the queue is empty, and an allocation after a scroll bar change brings a repaint. A Grid
+   * that keeps painting fails the wait. On other platforms the queued events are dispatched and each
+   * Grid is updated (win32 paints its damage there, synchronously, and nothing else).
+   * </p>
+   * <p>
+   * The references, the oracle side, open at the same place underneath the candidates. On X11
+   * (no compositor) the covered shell receives no expose, so on GTK a reference is also painted the
+   * way the platform paints a visible Grid: a Paint event over its whole client area, into an image.
+   * That is repeated, with frames in between, until such a paint changes no scroll bar and no client
+   * area of any compared Grid. This fails if it takes more than 8 rounds (SETTLE_ROUNDS). Before,
+   * a plain readAndDispatch drain returned before GTK painted, the covered side never painted, and
+   * the scroll bars, client areas and SetData requests compared depended on timing.
+   * </p>
+   *
+   * @param display    the display of the Grids
+   * @param references the oracle Grids (covered), as controls: they may come from Grid builds of other
+   *                   class loaders (GridViewportDifferential_Test)
+   * @param candidates the Grids under test (on top), as controls
+   */
+  public static void settleAsPainted( Display display, Control[] references, Control[] candidates ) {
+    Control[] all = new Control[ references.length + candidates.length ];
+    System.arraycopy( references, 0, all, 0, references.length );
+    System.arraycopy( candidates, 0, all, references.length, candidates.length );
+    if( !GTK ) {
+      while( display.readAndDispatch() ) {
+        // drain
+      }
+      for( Control grid : all ) {
+        if( !grid.isDisposed() ) {
+          grid.update();
+        }
+      }
+      while( display.readAndDispatch() ) {
+        // drain
+      }
+      return;
+    }
+    int[] paints = { 0 };
+    Listener counter = event -> paints[ 0 ]++;
+    for( Control grid : all ) {
+      if( !grid.isDisposed() ) {
+        grid.addListener( SWT.Paint, counter );
+      }
+    }
+    try {
+      awaitFrames( display, paints );
+      for( int round = 0; round < SETTLE_ROUNDS; round++ ) {
+        String before = geometry( all );
+        for( Control reference : references ) {
+          paintAsThePlatform( reference );
+        }
+        if( before.equals( geometry( all ) ) ) {
+          return;
+        }
+        // a reference's bar appeared, went or moved: GTK allocates the new client area in a frame,
+        // and the next paint measures the bars again on it (Grid.paintNow)
+        awaitFrames( display, paints );
+      }
+      throw new AssertionError( "the compared Grids did not settle in " + SETTLE_ROUNDS + " rounds: "
+                                + geometry( all ) );
+    } finally {
+      for( Control grid : all ) {
+        if( !grid.isDisposed() ) {
+          grid.removeListener( SWT.Paint, counter );
+        }
+      }
+    }
+  }
+
+  /** Rounds of reference paints and frames after which settleAsPainted fails. */
+  private static final int SETTLE_ROUNDS = 8;
+
+  /** Milliseconds without a paint of a compared Grid after which no frame is pending (GTK). */
+  private static final long FRAME_QUIET_MILLIS = 50;
+
+  /* runs the event loop until no compared Grid painted for FRAME_QUIET_MILLIS; fails after 5 s */
+  private static void awaitFrames( Display display, int[] paints ) {
+    long start = System.nanoTime();
+    long quietSince = start;
+    int seen = paints[ 0 ];
+    for( ;; ) {
+      long now = System.nanoTime();
+      if( now - quietSince >= FRAME_QUIET_MILLIS * 1_000_000L ) {
+        return;
+      }
+      if( now - start >= 5_000_000_000L ) {
+        throw new AssertionError( "the compared Grids kept painting for 5 s (" + paints[ 0 ] + " paints)" );
+      }
+      if( !display.readAndDispatch() ) {
+        try {
+          Thread.sleep( 2 );
+        } catch( InterruptedException interrupted ) {
+          Thread.currentThread().interrupt();
+          throw new AssertionError( "interrupted while awaiting the Grids' frames", interrupted );
+        }
+      }
+      if( paints[ 0 ] != seen ) {
+        seen = paints[ 0 ];
+        quietSince = System.nanoTime();
+      }
+    }
+  }
+
+  /** Paints a Grid as the platform's paint of its whole client area does, into an image. */
+  public static void paintAsThePlatform( Control grid ) {
+    if( grid.isDisposed() || !( grid instanceof Scrollable ) ) {
+      return;
+    }
+    Rectangle area = ( ( Scrollable )grid ).getClientArea();
+    int width = Math.max( 1, area.width );
+    int height = Math.max( 1, area.height );
+    Image image = new Image( grid.getDisplay(), width, height );
+    try {
+      GC gc = new GC( image );
+      try {
+        // what the window's background erase does before the paint event
+        gc.setBackground( grid.getBackground() );
+        gc.fillRectangle( 0, 0, width, height );
+        Event event = new Event();
+        event.gc = gc;
+        event.width = width;
+        event.height = height;
+        grid.notifyListeners( SWT.Paint, event );
+      } finally {
+        gc.dispose();
+      }
+    } finally {
+      image.dispose();
+    }
+  }
+
+  /* the client area and both scroll bars (visibility, selection, maximum, thumb) of each Grid */
+  private static String geometry( Control... grids ) {
+    StringBuilder geometry = new StringBuilder();
+    for( Control grid : grids ) {
+      if( !grid.isDisposed() && grid instanceof Scrollable ) {
+        Scrollable scrollable = ( Scrollable )grid;
+        geometry.append( scrollable.getClientArea() );
+        bar( geometry, scrollable.getVerticalBar() );
+        bar( geometry, scrollable.getHorizontalBar() );
+      }
+      geometry.append( '|' );
+    }
+    return geometry.toString();
+  }
+
+  private static void bar( StringBuilder geometry, ScrollBar bar ) {
+    if( bar == null ) {
+      geometry.append( " -" );
+    } else {
+      geometry.append( ' ' ).append( bar.getVisible() ).append( ' ' ).append( bar.getSelection() ).append( '/' )
+        .append( bar.getMaximum() ).append( '/' ).append( bar.getThumb() );
     }
   }
 

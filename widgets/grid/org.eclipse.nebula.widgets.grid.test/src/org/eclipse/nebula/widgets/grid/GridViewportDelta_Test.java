@@ -187,12 +187,12 @@ public class GridViewportDelta_Test {
 			for (int i = 0; i < order.length; i++) {
 				rotated[i] = order[(i + 1) % order.length];
 			}
-			steps += step("rotate order", () -> grid.setColumnOrder(rotated), rebuilds, replans);
+			steps += orderStep("rotate order", rotated, rebuilds, replans);
 			final int[] swapped = grid.getColumnOrder();
 			final int first = swapped[0];
 			swapped[0] = swapped[1];
 			swapped[1] = first;
-			steps += step("swap first two", () -> grid.setColumnOrder(swapped), rebuilds, replans);
+			steps += orderStep("swap first two", swapped, rebuilds, replans);
 			steps += step("scroll right", () -> scroll(grid.getHorizontalBar(), pixels), rebuilds, replans);
 		}
 		LOG.info("GridViewportDelta_Test: " + steps
@@ -234,6 +234,24 @@ public class GridViewportDelta_Test {
 		assertEquals("row index rebuilds after " + what, rebuilds, grid.fullRebuildCount());
 		assertEquals("column re-plans after " + what, replans, grid.fullReplanCount());
 		return 1;
+	}
+
+	/*
+	 * A new column order. The default mode repaints the moved columns at once. The original mode keeps
+	 * stock's setColumnOrder, which promises no repaint (it invalidates nothing itself; the window
+	 * showed the old order in the original job, and kept it or not depending on what else had been
+	 * invalidated: GridColumnMetricsViewport_Test): there the application asks for the paint, as a
+	 * stock application has to, and the step is held to the window-equals-paint and no-re-plan
+	 * gates of every other step.
+	 */
+	private int orderStep(final String what, final int[] order, final int rebuilds, final int replans) {
+		if (GridTestUtil.fixesUpstreamDefects()) {
+			return step(what, () -> grid.setColumnOrder(order), rebuilds, replans);
+		}
+		return step(what + ", repainted by the application", () -> {
+			grid.setColumnOrder(order);
+			grid.redraw();
+		}, rebuilds, replans);
 	}
 
 	private static void scroll(final ScrollBar bar, final int value) {

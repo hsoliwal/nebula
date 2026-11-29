@@ -710,6 +710,15 @@ public class Grid extends Canvas {
 
 	private Color cellHeaderSelectionBackground;
 
+	/*
+	 * The default cell header selection background, the one colour of that property the Grid made
+	 * itself and therefore disposes. A colour given to setCellHeaderSelectionBackground belongs to
+	 * the caller: stock disposes whatever colour is set when the Grid is disposed, and a shared colour
+	 * such as Display.getSystemColor(SWT.COLOR_BLUE) was then disposed for the whole display (on GTK
+	 * every later GC.setForeground of that system colour failed with "Argument not valid").
+	 */
+	private Color ownCellHeaderSelectionBackground;
+
 	/**
 	 * Dispose listener. This listener is removed during the dispose event to allow
 	 * re-firing of the event.
@@ -1208,6 +1217,7 @@ public class Grid extends Canvas {
 		final RGB cellSel = blend(sel, white, 50);
 
 		cellHeaderSelectionBackground = new Color(cellSel);
+		ownCellHeaderSelectionBackground = cellHeaderSelectionBackground;
 
 		setDragDetect(false);
 		if (GridViewport.ENABLED) {
@@ -6255,6 +6265,21 @@ public class Grid extends Canvas {
 		final Point controlSize = getSize();
 		this.drawBackground(gc, 0, 0, controlSize.x, controlSize.y);
 
+		if (scrollbarsClientArea != null && !scrollbarsClientArea.equals(getClientArea())) {
+			// Platform compensation, both modes: SWT GTK/X11 omits the Resize after GTK allocated the
+			// new client area. It sends the Resize of a scroll bar shown or hidden inside
+			// ScrollBar.setVisible, before GTK has allocated (Scrollable.getClientArea reads the last
+			// allocation there; RESIZE_ON_GETCLIENTAREA is Wayland's only), and none once GTK has:
+			// Control sends one only when the control's own bounds change. The bars were measured on
+			// the old area: one row too many or too few in the thumb, a selection clamped against the
+			// wrong page. Do what that missing Resize would have done (onResize): the bars, the top and
+			// the bottom row follow the area this paint shows. This supplies a platform event and
+			// changes none of stock's own answers, so the original mode gets it too. win32 resizes the
+			// client area inside ShowScrollBar, so there the area always equals it here.
+			scrollValuesObsolete = true;
+			topIndex = -1;
+			bottomIndex = -1;
+		}
 		if (scrollValuesObsolete && (frozenPlanes & PLANE_SCROLLBARS) == 0) {
 			updateScrollbars();
 			scrollValuesObsolete = false;
@@ -6553,22 +6578,51 @@ public class Grid extends Canvas {
 	 * A sticky row stops at its original subtree's trailing pixel boundary.
 	 * The counted primitive row tree answers the end extent in O(log n)
 	 * even when the subtree contains millions of unmaterialized descendants.
-	 * Original (non-indexed) mode retains the static pinned behavior rather
-	 * than walking all rows to find a moving boundary on a native callback.
+	 * Sticky ancestor rows are a fork-only feature (setStickyAncestorRows) whose
+	 * push-away is its required behaviour in both modes; stock has no such rows to
+	 * keep. The original mode's item list has no row index: it walks the shown
+	 * rows from the top, only as far as a push can reach (shownExtentUpTo), so the
+	 * work stays bounded by the rows of the client area there too.
 	 */
 	private int pushedStickyTop(final GridItem item, final int slotTop) {
-		final GridRowTree rows = rowTree();
-		if (rows == null) return slotTop;
 		final long next = (long) item.lastDescendantRow() + 1L;
 		final int after = (int) Math.min((long) items.size(), next);
 		final int first = getTopIndex();
 		if (after <= first) return slotTop;
-		final long extent = rows.extentBefore(after) - rows.extentBefore(first);
-		if (extent < 0) return slotTop;
+		final long pixelHeight = (long) item.getHeight() + 1L;
 		final int chromeTop = columnHeadersVisible ? headerHeight() : 0;
+		final GridRowTree rows = rowTree();
+		final long extent;
+		if (rows != null) {
+			extent = rows.extentBefore(after) - rows.extentBefore(first);
+			if (extent < 0) return slotTop;
+		} else {
+			extent = shownExtentUpTo(first, after, (long) slotTop + pixelHeight - chromeTop);
+		}
 		final long end = extent >= Long.MAX_VALUE - chromeTop
 				? Long.MAX_VALUE : extent + chromeTop;
-		return stickyPushedTop(end, (long) item.getHeight() + 1L, slotTop);
+		return stickyPushedTop(end, pixelHeight, slotTop);
+	}
+
+	/*
+	 * The pixels of the rows shown from row first up to (not including) row after, in the original
+	 * mode's item list, which has no row index. The walk gives up once the pixels reach limit: a
+	 * subtree that ends that far down pushes no sticky row (stickyPushedTop keeps it in its slot).
+	 * A collapsed or hidden row's descendants are skipped whole, so only shown rows are visited and
+	 * the walk stays within the rows of the client area, however many rows the subtree holds.
+	 */
+	private long shownExtentUpTo(final int first, final int after, final long limit) {
+		long extent = 0;
+		int row = first;
+		while (row < after && extent < limit) {
+			final GridItem shown = items.get(row);
+			final boolean visible = shown.isVisible();
+			if (visible) {
+				extent += shown.getHeight() + 1;
+			}
+			row = visible && shown.isExpanded() ? row + 1 : Math.max(row + 1, shown.lastDescendantRow() + 1);
+		}
+		return extent;
 	}
 
 	/** Pure clamped geometry; the sentinel for a missing ancestor is never returned. */
@@ -8180,8 +8234,11 @@ public class Grid extends Canvas {
 			}
 		}
 		invalidateVisibleColumnCache();
-
+		scrollbarsClientArea = getClientArea();
 	}
+
+	/* the client area the scroll bars were last measured on (see paintNow) */
+	private Rectangle scrollbarsClientArea;
 
 	/**
 	 * Adds/removes items from the selected items list based on the
@@ -8972,7 +9029,13 @@ public class Grid extends Canvas {
 
 		disposing = true;
 
-		cellHeaderSelectionBackground.dispose();
+		if (GridViewport.UPSTREAM_FIXES) {
+			// only the default colour is the Grid's own (a stock defect: stock disposes the caller's
+			// colour); the original mode keeps stock's dispose of the colour in use
+			ownCellHeaderSelectionBackground.dispose();
+		} else {
+			cellHeaderSelectionBackground.dispose();
+		}
 
 		for (final GridItem item : materializedItems()) {
 			item.dispose();

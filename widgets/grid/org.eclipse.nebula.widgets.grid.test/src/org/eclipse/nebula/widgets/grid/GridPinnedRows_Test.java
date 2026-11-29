@@ -239,7 +239,12 @@ public class GridPinnedRows_Test {
 		root.setExpanded(true);
 		folder.setExpanded(true);
 		grid.setStickyAncestorRows(true);
+		// the original mode (stock) sizes its scroll bars in its paint, and setTopIndex does nothing
+		// while the bar is hidden: without this paint the original mode never scrolled and every
+		// check below compared the unscrolled rows (GTK3 paints from its frame clock, see flush)
+		flush();
 		grid.setTopIndex(sources[35].getRowIndex());
+		assertEquals("scrolled to the source row", sources[35].getRowIndex(), grid.getTopIndex());
 		final int y = grid.getHeaderHeight();
 		assertTrue("root is visible in the fixed ancestor plane", grid.isShown(root));
 		assertTrue("folder is visible in the fixed ancestor plane", grid.isShown(folder));
@@ -254,6 +259,8 @@ public class GridPinnedRows_Test {
 			assertEquals("editor follows the visible ancestor's cell geometry",
 					root.getBoundsCorrected(0).y, control.getBounds().y);
 			grid.setTopIndex(sources[58].getRowIndex());
+			// the last page starts above source 58: the Grid scrolls as far down as it goes
+			assertTrue("scrolled further down", grid.getTopIndex() > sources[35].getRowIndex());
 			editor.layout();
 			assertEquals("editor remains fixed while source rows move beneath it",
 					root.getBoundsCorrected(0).y, control.getBounds().y);
@@ -282,7 +289,11 @@ public class GridPinnedRows_Test {
 			chain[i - 1].setExpanded(true);
 		}
 		grid.setStickyAncestorRows(true);
+		// stock scrolls only once its paint showed the scroll bar (see the cases above)
+		flush();
 		grid.setTopIndex(chain[chain.length - 1].getRowIndex());
+		// the last page starts above the last row; chain[6] must lie above the top row, an ancestor
+		assertTrue("scrolled below chain[6]", grid.getTopIndex() > chain[6].getRowIndex());
 		assertTrue("root remains in the first ancestor band", grid.isShown(chain[0]));
 		assertFalse(grid.isShown(chain[6]));
 		assertEquals("clipped sticky rows must not show an editor", -1000,
@@ -313,15 +324,20 @@ public class GridPinnedRows_Test {
 		a.setExpanded(true);
 		b.setExpanded(true);
 		grid.setStickyAncestorRows(true);
+		// as in stickyAncestorsAreShownForCorrectedBoundsAndNativeCellEditors: stock scrolls only
+		// once its paint showed the scroll bar
+		flush();
 		final int chrome = grid.getHeaderHeight();
 		final int rootHeight = root.getHeight() + 1;
 		final int aHeight = a.getHeight() + 1;
 		grid.setTopIndex(aChildren[35].getRowIndex());
+		assertEquals("scrolled into the first subtree", aChildren[35].getRowIndex(), grid.getTopIndex());
 		assertEquals(chrome, grid.getOrigin(column, root).y);
 		assertEquals(chrome + rootHeight, grid.getOrigin(column, a).y);
 		assertTrue(grid.isShown(a));
 		assertSame(a, grid.getItem(new Point(16, chrome + rootHeight + 2)));
 		grid.setTopIndex(aChildren[39].getRowIndex());
+		assertEquals("scrolled to the last child", aChildren[39].getRowIndex(), grid.getTopIndex());
 		assertEquals("last child ends the group; the pinned subheading moves up",
 				chrome + aChildren[39].getHeight() + 1 - aHeight,
 				grid.getOrigin(column, a).y);
@@ -329,6 +345,7 @@ public class GridPinnedRows_Test {
 		assertSame("the outer ancestor remains at the top", root,
 				grid.getItem(new Point(16, chrome + 2)));
 		grid.setTopIndex(bChildren[10].getRowIndex());
+		assertEquals("scrolled into the next subtree", bChildren[10].getRowIndex(), grid.getTopIndex());
 		assertEquals("the next subtree restores its own sticky subheading",
 				chrome + rootHeight, grid.getOrigin(column, b).y);
 		assertSame(b, grid.getItem(new Point(16, chrome + rootHeight + 2)));
@@ -394,13 +411,15 @@ public class GridPinnedRows_Test {
 		first.setItemCount(10_000);
 		second.setItemCount(3);
 		assertEquals("tree rows include unread descendants", 10_006, grid.getItemCount());
-		final int materializedBefore = grid.rowTree().materializedCount();
+		// virtualMaterializedItemCount: the row tree's items in the viewport mode; every item in the
+		// original mode, whose stock item list has no unread rows (rowTree() is null there)
+		final int materializedBefore = grid.virtualMaterializedItemCount();
 		assertEquals("only three root items are accessible children", 3, grid.accessibleRootCount());
 		org.junit.Assert.assertArrayEquals(new Object[] {
 				Integer.valueOf(0), Integer.valueOf(10_001), Integer.valueOf(10_005)
 		}, grid.accessibleRootChildren());
 		assertEquals("accessible root enumeration must not instantiate cold descendants",
-				materializedBefore, grid.rowTree().materializedCount());
+				materializedBefore, grid.virtualMaterializedItemCount());
 		first.setExpanded(true);
 		second.setExpanded(true);
 		assertEquals(3, grid.accessibleRootCount());

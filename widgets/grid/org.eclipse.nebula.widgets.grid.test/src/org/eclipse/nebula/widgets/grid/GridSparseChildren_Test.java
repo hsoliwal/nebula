@@ -65,8 +65,10 @@ public class GridSparseChildren_Test {
 		for (int seed = 0; seed < 4; seed++) {
 			// one shell per Grid, both at the same place: a Grid reads the real cursor position (hover
 			// state after a scroll), so both must see it at the same relative position
-			final Shell sparseShell = sideShell();
+			// the eager side is the reference: its shell opens first, under the sparse side's, whose
+			// Grid is painted by the platform only (GridTestUtil.settleAsPainted)
 			final Shell eagerShell = sideShell();
+			final Shell sparseShell = sideShell();
 			final Side sparse = new Side(sparseShell, true);
 			final Side eager = new Side(eagerShell, false);
 			final Random random = new Random(0x5BA75EL + seed);
@@ -76,7 +78,11 @@ public class GridSparseChildren_Test {
 				log.append(step).append(": ").append(java.util.Arrays.toString(op)).append('\n');
 				final String expected = eager.apply(op);
 				final String actual = sparse.apply(op);
-				flush();
+				// both sides painted what they invalidated, as win32 paints both shells in a drain: on
+				// GTK3 only the shell on top painted, from the frame clock, and its SetData requests
+				// raced the comparison
+				GridTestUtil.settleAsPainted(display, new org.eclipse.swt.widgets.Control[] { eager.grid },
+						new org.eclipse.swt.widgets.Control[] { sparse.grid });
 				final String expectedState = expected + " | " + eager.state();
 				assertEquals("step " + step + "\n" + log, expectedState, actual + " | " + sparse.state());
 				log.append("   = ").append(expectedState, 0, Math.min(200, expectedState.length())).append('\n');

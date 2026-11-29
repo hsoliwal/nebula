@@ -47,6 +47,20 @@ public class GridDifferentialDriver implements Function<int[], Object> {
 
 	/** Operation kinds. */
 	static final int STATE = -1, PIXELS = -2, MODE = -3, REBUILDS = -4, KINDS = 26;
+	/**
+	 * Not drawn by the scripts: sets the vertical scroll bar to its own selection and sends its
+	 * Selection event, as a scroll by the user to where the thumb is does; the top row follows the
+	 * bar. GridViewportDifferential_Test resynchronizes with it after a listed divergence.
+	 */
+	static final int RESCROLL = -5;
+	/**
+	 * Not drawn by the scripts: the top row that showItem chooses for the item of {@code op[1]} (as
+	 * operation 3 picks it) from the current top row, with the current rows and scroll bars, without
+	 * moving. The item below the bottom row comes in bottom-aligned, any other item at the top:
+	 * Grid.showItem after its parents are expanded. GridViewportDifferential_Test asks the oracle for
+	 * it after a listed divergence D38.
+	 */
+	static final int SHOW_PLACEMENT = -6;
 
 	static final int ROOTS = 120, CHILDREN = 12, GRANDCHILDREN = 3, COLUMNS = 4;
 
@@ -214,6 +228,10 @@ public class GridDifferentialDriver implements Function<int[], Object> {
 				return mode();
 			case REBUILDS:
 				return rebuilds();
+			case RESCROLL:
+				return rescroll();
+			case SHOW_PLACEMENT:
+				return showPlacement(op[1]);
 			default:
 				return step(op[0], op[1], op[2], op[3]);
 			}
@@ -384,6 +402,35 @@ public class GridDifferentialDriver implements Function<int[], Object> {
 		bar.setSelection(selection);
 		bar.notifyListeners(SWT.Selection, new Event());
 		return "scrolled " + bar.getSelection() + " top " + grid.getTopIndex();
+	}
+
+	private String showPlacement(final int a) {
+		final GridItem[] items = grid.getItems();
+		final GridItem item = items[a % items.length];
+		int top = item.getRowIndex();
+		if (top >= grid.getBottomIndex()) {
+			try {
+				final java.lang.reflect.Method range = Grid.class.getDeclaredMethod("getRowRange", int.class, int.class,
+						boolean.class, boolean.class);
+				range.setAccessible(true);
+				final Object rows = range.invoke(grid, Integer.valueOf(top), Integer.valueOf(grid.getVisibleGridHeight()),
+						Boolean.TRUE, Boolean.TRUE);
+				final java.lang.reflect.Field start = rows.getClass().getDeclaredField("startIndex");
+				start.setAccessible(true);
+				top = start.getInt(rows);
+			} catch (final ReflectiveOperationException e) {
+				return "no placement: " + e;
+			}
+		}
+		return "placement " + top + " row " + item.getRowIndex() + " from top " + grid.getTopIndex() + " bottom "
+				+ grid.getBottomIndex();
+	}
+
+	private String rescroll() {
+		final ScrollBar bar = grid.getVerticalBar();
+		bar.setSelection(bar.getSelection());
+		bar.notifyListeners(SWT.Selection, new Event());
+		return "rescrolled " + bar.getSelection() + " top " + grid.getTopIndex();
 	}
 
 	private static final int[] KEYS = { SWT.ARROW_DOWN, SWT.ARROW_UP, SWT.PAGE_DOWN, SWT.PAGE_UP, SWT.HOME, SWT.END,

@@ -43,12 +43,15 @@ public class GridScrollbarSettle_Test {
 	@Before
 	public void setUp() {
 		display = Display.getDefault();
-		shell = new Shell(display);
-		shell.setSize(800, 700);
-		shell.open();
+		// the measured Grid is the reference; the settling Grid under test opens last, on top (on X11
+		// without a window manager both shells open at the same place), and is painted by the
+		// platform only (GridTestUtil.settleAsPainted)
 		measuredShell = new Shell(display);
 		measuredShell.setSize(800, 700);
 		measuredShell.open();
+		shell = new Shell(display);
+		shell.setSize(800, 700);
+		shell.open();
 	}
 
 	@After
@@ -68,8 +71,7 @@ public class GridScrollbarSettle_Test {
 			final int h = 400 + random.nextInt(300);
 			settled.setSize(w, h);
 			measured.setSize(w, h);
-			settle(settled);
-			settle(measured);
+			settle(measured, settled);
 			assertBars("size " + w + "x" + h, measured.getVerticalBar(), settled.getVerticalBar());
 			assertBars("size " + w + "x" + h, measured.getHorizontalBar(), settled.getHorizontalBar());
 		}
@@ -97,11 +99,25 @@ public class GridScrollbarSettle_Test {
 		return grid;
 	}
 
-	private void settle(final Grid grid) {
-		grid.redraw();
-		grid.update();
-		while (display.readAndDispatch()) {
-			// drain
+	/*
+	 * Both Grids painted after the resize. win32: a redraw, update and readAndDispatch drain paints
+	 * both, as before. GTK3: update() paints nothing and the frame clock paints after the drain
+	 * returned; on X11 without a window manager both shells open at the same place, so the covered
+	 * reference never painted, and the original mode (stock sizes its bars in its paint) compared
+	 * bars of earlier sizes. There the Grid under test gets the platform's paints only, and the
+	 * reference is painted as a shown Grid would be (GridTestUtil.settleAsPainted).
+	 */
+	private void settle(final Grid reference, final Grid candidate) {
+		if (!"gtk".equals(SWT.getPlatform())) {
+			for (final Grid grid : new Grid[] { candidate, reference }) {
+				grid.redraw();
+				grid.update();
+				while (display.readAndDispatch()) {
+					// drain
+				}
+			}
+			return;
 		}
+		GridTestUtil.settleAsPainted(display, new Grid[] { reference }, new Grid[] { candidate });
 	}
 }
