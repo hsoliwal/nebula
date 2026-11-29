@@ -297,7 +297,7 @@ public abstract class AbstractVTestCase extends TestCase {
 		event.type = SWT.KeyDown;
 		event.character = character;
 		event.keyCode = keyCodeOf(character);
-		display.post(event);
+		postOnUiThread(event);
 		pause(delay);
 	}
 
@@ -322,12 +322,23 @@ public abstract class AbstractVTestCase extends TestCase {
 		}
 	}
 
+	/*
+	 * Display.post on GTK builds and queues a GdkEvent (gdk_event_put, keymap lookups); GDK is not
+	 * thread-safe, and the test body runs on its own thread while the UI thread runs the event loop.
+	 * Posting from the test thread raced with that loop (a GLib hash table assertion aborted the
+	 * test JVM in ButtonFocusTests). Post on the UI thread, as the mouse moves here already do; the
+	 * event is dispatched by the next processEvents, as before. On win32 post is SendInput either way.
+	 */
+	private void postOnUiThread(Event event) {
+		syncExec(() -> display.post(event));
+	}
+
 	public void keyDown(int keyCode) {
 		keyDownMods.add(keyCode);
 		Event event = new Event();
 		event.type = SWT.KeyDown;
 		event.keyCode = keyCode;
-		display.post(event);
+		postOnUiThread(event);
 		pause(delay);
 	}
 
@@ -368,7 +379,7 @@ public abstract class AbstractVTestCase extends TestCase {
 		event.type = SWT.KeyUp;
 		event.character = character;
 		event.keyCode = keyCodeOf(character);
-		display.post(event);
+		postOnUiThread(event);
 		pause(delay);
 	}
 
@@ -377,7 +388,7 @@ public abstract class AbstractVTestCase extends TestCase {
 		Event event = new Event();
 		event.type = SWT.KeyUp;
 		event.keyCode = keyCode;
-		display.post(event);
+		postOnUiThread(event);
 		pause(delay);
 	}
 
@@ -414,7 +425,7 @@ public abstract class AbstractVTestCase extends TestCase {
 		event.button = button;
 		// event.stateMask = stateMask;
 		// event.data = VTracker.getActiveControl();
-		display.post(event);
+		postOnUiThread(event);
 		pause(delay);
 	}
 
@@ -438,7 +449,7 @@ public abstract class AbstractVTestCase extends TestCase {
 		event.button = button;
 		// event.stateMask = stateMask;
 		// event.data = VTracker.getActiveControl();
-		display.post(event);
+		postOnUiThread(event);
 		pause(delay);
 	}
 
