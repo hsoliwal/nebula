@@ -5,11 +5,14 @@ import java.util.Date;
 import org.eclipse.nebula.cwt.test.AbstractVTestCase;
 import org.eclipse.nebula.cwt.v.VNative;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.widgets.Spinner;
 
 public class SpinnerTests extends AbstractVTestCase {
 
 	private CdtTester tester;
+	private static final int STEPPER_QUARTERS = 4;
+	private static final int GTK_DECREMENT_QUARTERS_FROM_RIGHT = 3;
 
 	@Override
 	protected void setUp() throws Exception {
@@ -24,26 +27,21 @@ public class SpinnerTests extends AbstractVTestCase {
 		long original = tester.getSelection().getTime();
 		System.out.println(original);
 
-		moveToEdge(tester.getCDateTime(), SWT.RIGHT);
-		moveX(-10);
-
-		moveY(-5);
-		click();
+		clickNativeStepper(spinner, true);
 
 		long time = tester.getSelection().getTime();
 		System.out.println(time);
 
 		assertTrue(time > original);
 
-		moveY(10);
-		click();
+		clickNativeStepper(spinner, false);
 
 		time = tester.getSelection().getTime();
 		System.out.println(time);
 
 		assertTrue(time == original);
 
-		click();
+		clickNativeStepper(spinner, false);
 
 		time = tester.getSelection().getTime();
 		System.out.println(time);
@@ -67,6 +65,50 @@ public class SpinnerTests extends AbstractVTestCase {
 		System.out.println(active);
 
 		assertTrue(active > original);
+	}
+
+
+	/**
+	 * Native Spinner steppers are vertically stacked on Win32, but side by side
+	 * on GTK3. Resolve the target inside the actual native Spinner, rather than
+	 * assuming CDateTime's outer border has the same geometry on both platforms.
+	 * A logical quarter of the control height tracks its DPI-scaled arrow size.
+	 */
+	private static Point nativeStepperCenter(Point size, boolean gtk, boolean increase) {
+		int quarter = Math.max(1, size.y / STEPPER_QUARTERS);
+		int x = size.x - (gtk && !increase ? GTK_DECREMENT_QUARTERS_FROM_RIGHT * quarter : quarter);
+		int y = gtk ? size.y / 2 : (increase ? quarter : size.y - quarter);
+		if (x <= 0 || x >= size.x || y <= 0 || y >= size.y) {
+			throw new AssertionError("native Spinner stepper outside " + size);
+		}
+		return new Point(x, y);
+	}
+
+	private void clickNativeStepper(VNative<Spinner> spinner, boolean increase) {
+		final Point[] screen = new Point[1];
+		syncExec(() -> {
+			Spinner control = spinner.getControl();
+			Point center = nativeStepperCenter(control.getSize(), "gtk".equals(SWT.getPlatform()), increase);
+			screen[0] = control.toDisplay(center);
+		});
+		moveTo(screen[0].x, screen[0].y);
+		click();
+	}
+
+	public void testNativeSpinnerStepperGeometry() {
+		Point bounds = new Point(120, 24);
+		Point gtkUp = nativeStepperCenter(bounds, true, true);
+		Point gtkDown = nativeStepperCenter(bounds, true, false);
+		Point winUp = nativeStepperCenter(bounds, false, true);
+		Point winDown = nativeStepperCenter(bounds, false, false);
+		assertEquals(114, gtkUp.x);
+		assertEquals(102, gtkDown.x);
+		assertEquals(12, gtkUp.y);
+		assertEquals(12, gtkDown.y);
+		assertEquals(114, winUp.x);
+		assertEquals(114, winDown.x);
+		assertEquals(6, winUp.y);
+		assertEquals(18, winDown.y);
 	}
 
 }
