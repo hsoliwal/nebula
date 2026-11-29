@@ -53,6 +53,14 @@ public final class GridModeDeltaReportTest {
                     """);
             require(GridModeDeltaReport.read(original).get("org.example.Grid#passBoth").type().equals("ERROR"),
                     "a later PASS cannot override an existing ERROR");
+            // Tycho sometimes emits a class-initialization failure with name="".
+            // It must remain a visible failure rather than disappear from the report.
+            Files.writeString(original.resolve("TEST-init.xml"), """
+                    <testsuite><testcase classname="org.example.GridInit" name=""><error message="class init failed"/></testcase></testsuite>
+                    """);
+            require(GridModeDeltaReport.read(original)
+                    .get("org.example.GridInit#<suite-initialization>").type().equals("ERROR"),
+                    "blank-name initialization error retained");
             System.out.println("GridModeDeltaReportTest PASSED: shared, mode-specific, missing, skipped, XXE and rerun refusal");
         } finally {
             try (var files = Files.list(original)) { files.forEach(p -> { try { Files.delete(p); } catch (Exception ex) { throw new RuntimeException(ex); } }); }
