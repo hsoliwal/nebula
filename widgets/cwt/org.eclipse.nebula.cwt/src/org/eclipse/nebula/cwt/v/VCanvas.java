@@ -93,6 +93,24 @@ public class VCanvas extends Canvas {
 	}
 
 	/**
+	 * Declines the focus SWT gives a key-hooking childless canvas on a mouse down (win32
+	 * setFocusOnMouseDown, GTK button press), so that a click leaves the focus where it was before the
+	 * canvas hooked keys: a click on a focusable virtual control has already focused the canvas through
+	 * VTracker during the MouseDown, while a click on a NO_FOCUS or disabled virtual control or on an
+	 * empty area does not move the focus. Keyboard traversal gives the focus through forceFocus and is
+	 * not affected. (Cocoa takes a key-hooking view as first responder without setFocus; that path is
+	 * not covered here.)
+	 */
+	@Override
+	public boolean setFocus() {
+		checkWidget();
+		if(isFocusHost() && !isFocusControl() && VTracker.isMouseDown()) {
+			return false;
+		}
+		return super.setFocus();
+	}
+
+	/**
 	 * @return true if this canvas only hosts its virtual controls' focus: it accepts the focus and no
 	 *         listener but its own traversal hook handles its KeyDown or KeyUp events
 	 */
