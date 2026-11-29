@@ -1683,6 +1683,24 @@ public class CDateTime extends BaseCombo {
 		return false;
 	}
 
+	/**
+	 * Declines the focus SWT gives a key-hooking childless canvas on a mouse
+	 * down (win32 WM_LBUTTONDOWN, GTK button press) while this SIMPLE CDateTime
+	 * hooks KeyDown only for keyboard traversal, so that a click leaves the
+	 * focus as it was before that hook: a click on a focusable virtual control
+	 * has already focused the canvas through VTracker during the MouseDown, and
+	 * a click elsewhere does not move the focus. Otherwise this is
+	 * {@link BaseCombo#setFocus()}.
+	 */
+	@Override
+	public boolean setFocus() {
+		checkWidget();
+		if (simpleTraversalHooked && VTracker.isMouseDown()) {
+			return false;
+		}
+		return super.setFocus();
+	}
+
 	/*
 	 * (non-Javadoc)
 	 * 

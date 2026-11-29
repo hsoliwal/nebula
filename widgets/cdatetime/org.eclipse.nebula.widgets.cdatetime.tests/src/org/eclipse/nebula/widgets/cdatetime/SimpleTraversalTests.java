@@ -108,6 +108,46 @@ public class SimpleTraversalTests {
 		assertSame(cdt.getTextWidget().getControl(), display.getFocusControl());
 	}
 
+	/**
+	 * On a mouse down, SWT focuses a key-hooking childless canvas with
+	 * setFocus (win32 WM_LBUTTONDOWN, GTK button press). For an unfocused
+	 * SIMPLE CDateTime, which hooks KeyDown only for the traversal, that call
+	 * must not move the focus nor take the virtual focus from another widget,
+	 * as it did not before the hook (SWT did not call it then). The MouseDown
+	 * goes through VTracker's filter only; no input is posted.
+	 */
+	@Test
+	public void mouseDownFocusOfAnUnfocusedSimpleLeavesTheFocusAlone() {
+		CDateTime dropDown = new CDateTime(shell, CDT.BORDER | CDT.DROP_DOWN);
+		CDateTime cdt = open(CDT.BORDER | CDT.SIMPLE, null, false);
+		Control text = dropDown.getTextWidget().getControl();
+		text.setFocus();
+		spin();
+		assertSame(text, display.getFocusControl());
+		assertSame(dropDown.getTextWidget(), VTracker.getFocusControl());
+
+		int[] focusOut = new int[1];
+		dropDown.addListener(SWT.FocusOut, e -> focusOut[0]++);
+		Event down = new Event();
+		down.button = 1;
+		down.x = 1;
+		down.y = 1;
+		cdt.notifyListeners(SWT.MouseDown, down);
+		try {
+			assertEquals(false, cdt.setFocus());
+		} finally {
+			Event up = new Event();
+			up.button = 1;
+			up.x = 1;
+			up.y = 1;
+			cdt.notifyListeners(SWT.MouseUp, up);
+		}
+		spin();
+		assertSame(text, display.getFocusControl());
+		assertSame(dropDown.getTextWidget(), VTracker.getFocusControl());
+		assertEquals("no FocusOut for the DROP_DOWN CDateTime", 0, focusOut[0]);
+	}
+
 	private void assertTabStop(CDateTime cdt) {
 		assertSame(before, display.getFocusControl());
 		assertEquals("unfocused, the CDateTime hooks KeyDown", 1, cdt.getListeners(SWT.KeyDown).length);
