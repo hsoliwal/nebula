@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: Apache-2.0 OR EPL-2.0
+name: Cross-repo SWT DOOP sparse storage Java 21
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/swt-doop-storage-headless.yml'
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/swt-doop-storage-headless.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  swt-doop-source-junit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact upstream fork source, read only
+        uses: actions/checkout@v4
+        with:
+          repository: hsoliwal/eclipse.platform.swt
+          ref: 3bf3209f598eaf952acb93efe126c1e0696365f7
+          path: swt-source
+          persist-credentials: false
+          lfs: false
+          sparse-checkout: |
+            bundles/org.eclipse.swt/Eclipse SWT/common/org/eclipse/swt/widgets/VirtualItemStorage.java
+            tests/org.eclipse.swt.tests/JUnit Tests/org/eclipse/swt/tests/junit/Test_VirtualItemStorage.java
+          sparse-checkout-cone-mode: false
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify exact reviewed SWT Git blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd swt-source
+          test "$(git rev-parse HEAD)" = '3bf3209f598eaf952acb93efe126c1e0696365f7'
+          test "$(git hash-object 'bundles/org.eclipse.swt/Eclipse SWT/common/org/eclipse/swt/widgets/VirtualItemStorage.java')" = '310b24526ddad33ce976a579d665abee258f99d6'
+          test "$(git hash-object 'tests/org.eclipse.swt.tests/JUnit Tests/org/eclipse/swt/tests/junit/Test_VirtualItemStorage.java')" = '236d39901410bf5e90a7febd3d2326c0d2323032'
+      - name: Compile and execute original sparse SWT JUnit 5 owner
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/swt-doop-real-source"
+          mkdir -p "$work/classes" "$work/reports"
+          jar="$work/junit-platform-console-standalone-1.12.2.jar"
+          curl --fail --silent --show-error --location --retry 4 --retry-delay 2 \
+            'https://repo.maven.apache.org/maven2/org/junit/platform/junit-platform-console-standalone/1.12.2/junit-platform-console-standalone-1.12.2.jar' \
+            --output "$jar"
+          source='swt-source/bundles/org.eclipse.swt/Eclipse SWT/common/org/eclipse/swt/widgets/VirtualItemStorage.java'
+          tests='swt-source/tests/org.eclipse.swt.tests/JUnit Tests/org/eclipse/swt/tests/junit/Test_VirtualItemStorage.java'
+          javac --release 21 -Xlint:all -Werror -d "$work/classes" "$source"
+          javac --release 21 -Xlint:all -Werror -cp "$work/classes:$jar" -d "$work/classes" "$tests"
+          java -Xmx384m -jar "$jar" execute --class-path "$work/classes" \
+            --select-class org.eclipse.swt.tests.junit.Test_VirtualItemStorage \
+            --fail-if-no-tests --reports-dir "$work/reports" --details tree
+          python3 - "$work/reports" <<'PY'
+          from pathlib import Path
+          import sys
+          import xml.etree.ElementTree as ET
+          root = Path(sys.argv[1])
+          reports = list(root.glob('TEST-*.xml'))
+          assert reports, 'No actual JUnit report produced'
+          names = set()
+          for path in reports:
+              report = ET.parse(path).getroot()
+              for count in ('failures', 'errors', 'skipped'):
+                  assert int(report.attrib.get(count, 0)) == 0, f'{path}: {count}'
+              names.update(item.attrib.get('name', '') for item in report.iter('testcase'))
+          required = {
+              'rangeIterationVisitsOnlyResidentItemsInTheRequestedWindow',
+              'identityQueriesAgreeWithAFirstMatchScanUnderRandomEdits',
+              'identityQueriesProbeAFewSlotsWhateverTheMaterializedCount',
+              'stateWrittenFromAReleaseCallbackSurvivesTheCompaction',
+              'aReleaseCallbackThatEditsAndThrowsLeavesTheAnswersExact',
+              'aReleaseCallbackThatEditsTheStoreKeepsLaterStateWrites',
+              'entriesThatLeaveTheStoreBecomeUnreachable',
+          }
+          assert required <= names, f'Not executed: {sorted(required - names)}'
+          print(f'ACTUAL_SWT_DOOP_STORAGE_JUNIT_PASS={len(names)}')
+          PY
+      - name: Publish actual JUnit XML evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: swt-doop-actual-source-junit21
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/swt-doop-real-source/reports/TEST-*.xml
