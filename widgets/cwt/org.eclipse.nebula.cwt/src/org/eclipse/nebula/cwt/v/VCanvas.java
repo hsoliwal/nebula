@@ -39,6 +39,22 @@ public class VCanvas extends Canvas {
 
 	private boolean keysHooked;
 
+	/* a mouse button went down on this canvas and the click is still being handled (see setFocus) */
+	private boolean pressed;
+
+	/* this canvas's own MouseDown and MouseUp, so that setFocus can tell its own click from other focus requests */
+	private final Listener pressListener = new Listener() {
+		public void handleEvent(Event event) {
+			if(event.type == SWT.MouseDown) {
+				pressed = true;
+				// cleared after the current event, also when no MouseUp follows (a menu or a drag took the release)
+				getDisplay().asyncExec(() -> pressed = false);
+			} else {
+				pressed = false;
+			}
+		}
+	};
+
 	/*
 	 * KeyDown while unfocused (the traversal hook), and the canvas's own FocusIn and FocusOut; VTracker
 	 * also sends the widget FocusIn/FocusOut for its virtual focus (event.data is the VTracker), which
@@ -64,6 +80,8 @@ public class VCanvas extends Canvas {
 			hookKeys(true);
 			addListener(SWT.FocusIn, focusHostListener);
 			addListener(SWT.FocusOut, focusHostListener);
+			addListener(SWT.MouseDown, pressListener);
+			addListener(SWT.MouseUp, pressListener);
 		}
 	}
 
@@ -93,18 +111,20 @@ public class VCanvas extends Canvas {
 	}
 
 	/**
-	 * Declines the focus SWT gives a key-hooking childless canvas on a mouse down (win32
-	 * setFocusOnMouseDown, GTK button press), so that a click leaves the focus where it was before the
-	 * canvas hooked keys: a click on a focusable virtual control has already focused the canvas through
-	 * VTracker during the MouseDown, while a click on a NO_FOCUS or disabled virtual control or on an
-	 * empty area does not move the focus. Keyboard traversal gives the focus through forceFocus and is
-	 * not affected. (Cocoa takes a key-hooking view as first responder without setFocus; that path is
-	 * not covered here.)
+	 * Declines the focus SWT gives a key-hooking childless canvas on a mouse down on it (win32
+	 * setFocusOnMouseDown right after the MouseDown, GTK setFocus right after the button press), so
+	 * that a click leaves the focus where it was before the canvas hooked keys: a click on a focusable
+	 * virtual control has already focused the canvas through VTracker during the MouseDown, while a
+	 * click on a NO_FOCUS or disabled virtual control or on an empty area does not move the focus.
+	 * Only this canvas's own click is declined; other setFocus calls, and keyboard traversal (through
+	 * forceFocus), are not affected. (Cocoa takes a key-hooking view as first responder without
+	 * setFocus, and win32 calls setFocusOnMouseDown before the MouseDown for a canvas with DragDetect
+	 * and MouseDown listeners; those paths are not covered here.)
 	 */
 	@Override
 	public boolean setFocus() {
 		checkWidget();
-		if(isFocusHost() && !isFocusControl() && VTracker.isMouseDown()) {
+		if(pressed && isFocusHost() && !isFocusControl()) {
 			return false;
 		}
 		return super.setFocus();
