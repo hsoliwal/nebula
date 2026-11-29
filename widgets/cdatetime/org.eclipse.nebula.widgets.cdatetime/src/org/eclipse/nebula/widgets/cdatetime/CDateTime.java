@@ -1689,12 +1689,12 @@ public class CDateTime extends BaseCombo {
 	 * hooks KeyDown only for keyboard traversal, so that a click leaves the
 	 * focus as it was before that hook: a click on a focusable virtual control
 	 * has already focused the canvas through VTracker during the MouseDown, and
-	 * a click elsewhere does not move the focus. Otherwise this is
-	 * {@link BaseCombo#setFocus()}.
+	 * a click elsewhere does not move the focus. Otherwise, and for a disposed
+	 * CDateTime, this is {@link BaseCombo#setFocus()}, which does not check the
+	 * widget.
 	 */
 	@Override
 	public boolean setFocus() {
-		checkWidget();
 		if (simpleTraversalHooked && VTracker.isMouseDown()) {
 			return false;
 		}

@@ -148,6 +148,22 @@ public class SimpleTraversalTests {
 		assertEquals("no FocusOut for the DROP_DOWN CDateTime", 0, focusOut[0]);
 	}
 
+	/**
+	 * setFocus on a disposed CDateTime returns false, as BaseCombo.setFocus
+	 * does, rather than throwing: an asyncExec(() -> cdt.setFocus()) can run
+	 * after a dialog closed.
+	 */
+	@Test
+	public void setFocusOnADisposedCDateTimeReturnsFalse() {
+		CDateTime dropDown = new CDateTime(shell, CDT.BORDER | CDT.DROP_DOWN);
+		CDateTime simple = open(CDT.BORDER | CDT.SIMPLE, null, false);
+		dropDown.dispose();
+		simple.dispose();
+		spin();
+		assertEquals(false, dropDown.setFocus());
+		assertEquals(false, simple.setFocus());
+	}
+
 	private void assertTabStop(CDateTime cdt) {
 		assertSame(before, display.getFocusControl());
 		assertEquals("unfocused, the CDateTime hooks KeyDown", 1, cdt.getListeners(SWT.KeyDown).length);
