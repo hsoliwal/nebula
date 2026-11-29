@@ -53,6 +53,21 @@ public class SimpleTraversalTests {
 
 	@After
 	public void tearDown() {
+		/*
+		 * VTracker keeps the last traversal in a static field, and a CDateTime's
+		 * text starts on its last field when it gets the focus after a
+		 * TAB_PREVIOUS. Leave it at TAB_NEXT, so that the CDateTimes of later test
+		 * classes (SpinnerTests.testSpinnerFieldNext reads the starting field)
+		 * start on their first field, as they do without this class.
+		 */
+		if (before != null && !before.isDisposed() && VTracker.getLastTraverse() == SWT.TRAVERSE_TAB_PREVIOUS) {
+			Event event = new Event();
+			event.doit = true;
+			event.character = SWT.TAB;
+			event.keyCode = SWT.TAB;
+			before.traverse(SWT.TRAVERSE_TAB_NEXT, event);
+			spin();
+		}
 		shell.dispose();
 		spin();
 	}
