@@ -743,6 +743,37 @@ public class Grid extends Canvas {
 	/** Reused probe for {@code selectedCells.contains}: no Point per painted cell. */
 	private final Point cellProbe = new Point(0, 0);
 
+	/**
+	 * Paint-local span plans, allocated only after the first relevant body/plane paint.
+	 * The original Grid owns them; never make a per-row GridItem or a second SWT Control.
+	 */
+	private GridCellSpanManager bodySpanScratch, planeSpanScratch;
+	/** Busy bits avoid aliasing across nested SWT.Paint/reentrant SetData callbacks. */
+	private int spanScratchBusy;
+
+	private GridCellSpanManager acquireSpanScratch() {
+		if ((spanScratchBusy & 1) == 0) {
+			spanScratchBusy |= 1;
+			if (bodySpanScratch == null) bodySpanScratch = new GridCellSpanManager();
+			bodySpanScratch.resetForPaint();
+			return bodySpanScratch;
+		}
+		if ((spanScratchBusy & 2) == 0) {
+			spanScratchBusy |= 2;
+			if (planeSpanScratch == null) planeSpanScratch = new GridCellSpanManager();
+			planeSpanScratch.resetForPaint();
+			return planeSpanScratch;
+		}
+		// Preserve independent state for deeper native paint reentry, never share a busy plan.
+		return new GridCellSpanManager();
+	}
+
+	private void releaseSpanScratch(final GridCellSpanManager plan) {
+		plan.resetForPaint();
+		if (plan == bodySpanScratch) spanScratchBusy &= ~1;
+		else if (plan == planeSpanScratch) spanScratchBusy &= ~2;
+	}
+
 	/** Packed check lanes per column index (row view installed): checked, grayed, not checkable. */
 	private RowStateLanes[] checkLanes = new RowStateLanes[0];
 	static final int LANE_CHECKED = 0;
@@ -6328,7 +6359,8 @@ public class Grid extends Canvas {
 			final boolean fixedOverlayActive, final Rectangle bodyRect, final int paintPlan,
 			final InsertMark insertMark) {
 		int y = 0;
-		final GridCellSpanManager cellSpanManager = new GridCellSpanManager();
+		final GridCellSpanManager cellSpanManager = acquireSpanScratch();
+		try {
 
 		/*
 		 * Geometry always reserves the chrome plane, but chrome is painted after the
@@ -6425,6 +6457,9 @@ public class Grid extends Canvas {
 			paintStickyAncestorRows(gc, originalClipping, clientArea, extraFill, hscroll, fixed, fixedOverlayActive);
 		}
 
+		} finally {
+			releaseSpanScratch(cellSpanManager);
+		}
 	}
 
 	/**
@@ -6675,6 +6710,8 @@ public class Grid extends Canvas {
 		}
 		// Same GC state as the body pass (no proxy round trip): the plane must print the exact
 		// pixels the body prints for the same rows.
+		final GridCellSpanManager planeSpans = acquireSpanScratch();
+		try {
 		final Rectangle savedClip = gc.getClipping();
 		final Color savedBackground = gc.getBackground();
 		try {
@@ -6683,22 +6720,27 @@ public class Grid extends Canvas {
 			// scrolled rows beneath, so the plane starts from the Grid background as onPaint does
 			gc.setBackground(getBackground());
 			gc.fillRectangle(plane);
-			paintRows(displayOrderedColumns, false, first, count, hscroll, new GridCellSpanManager(), gc, clip, y,
+			paintRows(displayOrderedColumns, false, first, count, hscroll, planeSpans, gc, clip, y,
 					clientArea, first, new InsertMark(), extraFill);
 		} finally {
 			gc.setBackground(savedBackground);
 			gc.setClipping(savedClip);
 		}
+		// Pinned body and frozen overlay previously had independent span plans.
+		planeSpans.resetForPaint();
 		if (fixedOverlayActive) {
 			final int fixedX = rowHeaderVisible ? rowHeaderWidth : 0;
 			final Rectangle fixedClip = clip
 					.intersection(new Rectangle(fixedX, planeTop, getFixedColumnsWidth(), planeBottom - planeTop));
 			if (!fixedClip.isEmpty()) {
 				try (GridGCProxy fixedGc = GridGCProxy.wrap(gc).clip(fixedClip)) {
-					paintRows(fixed.columns(), true, first, count, 0, new GridCellSpanManager(), fixedGc.gc(),
+					paintRows(fixed.columns(), true, first, count, 0, planeSpans, fixedGc.gc(),
 							fixedClip, y, clientArea, first, new InsertMark(), extraFill);
 				}
 			}
+		}
+		} finally {
+			releaseSpanScratch(planeSpans);
 		}
 	}
 
