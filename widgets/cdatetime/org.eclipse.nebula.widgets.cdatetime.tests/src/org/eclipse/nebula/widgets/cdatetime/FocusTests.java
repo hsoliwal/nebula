@@ -434,7 +434,9 @@ public class FocusTests extends AbstractVTestCase {
 
 		keyPress('\t');
 		System.out.println(getFocusControl().getClass().getName());
-		assertTrue(hasFocus(button1));
+		// Shift+Tab from cdt2 goes back to button2, the control before it (the
+		// original expectation; a 2017 edit made it button1)
+		assertTrue(hasFocus(button2));
 
 
 		keyPress('\t');
