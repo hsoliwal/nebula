@@ -6234,6 +6234,18 @@ public class Grid extends Canvas {
 		final Point controlSize = getSize();
 		this.drawBackground(gc, 0, 0, controlSize.x, controlSize.y);
 
+		if (scrollbarsClientArea != null && !scrollbarsClientArea.equals(getClientArea())) {
+			// The client area changed without a Resize. SWT GTK on X11 sends the Resize of a scroll
+			// bar shown or hidden inside ScrollBar.setVisible, before GTK has allocated the new client
+			// area (Scrollable.getClientArea reads the last allocation there), and none once GTK has.
+			// The bars were measured on the old area: one row too many or too few in the thumb, a
+			// selection clamped against the wrong page. Do what that Resize would have done (onResize):
+			// the bars, the top and the bottom row follow the area this paint shows. win32 resizes
+			// the client area inside ShowScrollBar, so there the area always equals it here.
+			scrollValuesObsolete = true;
+			topIndex = -1;
+			bottomIndex = -1;
+		}
 		if (scrollValuesObsolete && (frozenPlanes & PLANE_SCROLLBARS) == 0) {
 			updateScrollbars();
 			scrollValuesObsolete = false;
@@ -8175,8 +8187,11 @@ public class Grid extends Canvas {
 			}
 		}
 		invalidateVisibleColumnCache();
-
+		scrollbarsClientArea = getClientArea();
 	}
+
+	/* the client area the scroll bars were last measured on (see paintNow) */
+	private Rectangle scrollbarsClientArea;
 
 	/**
 	 * Adds/removes items from the selected items list based on the
