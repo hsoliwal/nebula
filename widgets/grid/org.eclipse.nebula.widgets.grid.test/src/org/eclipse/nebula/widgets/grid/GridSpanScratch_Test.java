@@ -66,6 +66,27 @@ public final class GridSpanScratch_Test {
 
 
     @Test
+    public void consumedHitDoesNotMaskNewOverlappingSpan() {
+        final GridCellSpanManager plan = new GridCellSpanManager();
+        final List<Rectangle> backing = plan.listOfCellSpanRectangles;
+        plan.addCellSpanInfo(10, 20, 1, 1);
+        final Rectangle old = backing.get(0);
+        assertTrue(plan.skipCell(11, 21));
+        assertSame(old, plan.lastUsedCellSpanRectangle);
+        plan.consumeCell(11, 21);
+        assertTrue("old span consumed", backing.isEmpty());
+        assertNull("consumed last-hit must be retired", plan.lastUsedCellSpanRectangle);
+        plan.addCellSpanInfo(11, 21, 0, 0);
+        final Rectangle replacement = backing.get(0);
+        assertNotSame("replacement is a different geometry owner", old, replacement);
+        // No intervening lookup: old cached hit must not suppress new consumption.
+        plan.consumeCell(11, 21);
+        assertTrue("new overlapping span consumed", backing.isEmpty());
+        assertSame("paint-local backing List retains one identity", backing,
+                plan.listOfCellSpanRectangles);
+    }
+
+    @Test
     public void nestedPaintPlansNeverAliasAndReleaseInEitherOrder() throws Exception {
         final Shell shell = new Shell(Display.getDefault());
         try {
