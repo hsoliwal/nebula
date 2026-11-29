@@ -37,6 +37,18 @@ public final class GridSpanPlanProof {
         require(manager.skipCell(1, 2), "span owner hit");
         manager.consumeCell(2, 4);
         require(manager.listOfCellSpanRectangles.isEmpty(), "last spanned cell removed");
+        // A different rectangle can overlap a cell previously consumed in the
+        // same paint plan. A stale last-hit cache must not mask its removal.
+        manager.resetForPaint();
+        manager.addCellSpanInfo(10, 20, 1, 1);
+        require(manager.skipCell(11, 21), "original span hit");
+        manager.consumeCell(11, 21);
+        require(manager.listOfCellSpanRectangles.isEmpty(), "consumed span removed");
+        require(manager.lastUsedCellSpanRectangle == null, "consumed hit no longer cached");
+        manager.addCellSpanInfo(11, 21, 0, 0);
+        manager.consumeCell(11, 21); // Deliberately no intervening skipCell.
+        require(manager.listOfCellSpanRectangles.isEmpty(),
+                "new overlapping span must be consumed, not hidden by a stale hit");
         System.out.println("PASS original GridCellSpanManager source; " + checks +
                 " oracle assertions, 5000 frames, zero per-cell Iterator bytecode");
     }
