@@ -100,9 +100,10 @@ public class GridVisibleRangeSupport_Test {
 		final GridVisibleRangeSupport recording = GridVisibleRangeSupport.createFor(grid);
 		recording.addRangeChangeListener(events::add);
 
-		shell.setSize(380, 260);
+		sizeShellClient(380, 260);
 		shell.setLocation(30, 40);
 		shell.open();
+		awaitClientHoldsGrid();
 		flushPaint();
 
 		assertTrue("The fixture must contain visible rows", grid.getVisibleRange().getItems().length > 0);
@@ -167,7 +168,7 @@ public class GridVisibleRangeSupport_Test {
 		int rowsBeforeResize = horizontal.getItems().length;
 		int columnsBeforeResize = horizontal.getColumns().length;
 		grid.setSize(760, 420);
-		shell.setSize(780, 460);
+		sizeShellClient(780, 460);
 		flushPaint();
 		GridVisibleRange resized = grid.getVisibleRange();
 		assertTrue("larger viewport should not expose fewer rows",
@@ -240,7 +241,7 @@ public class GridVisibleRangeSupport_Test {
 			}
 		});
 
-		shell.setSize(780, 460);
+		sizeShellClient(780, 460);
 		grid.setItemCount(1_000_000);
 		flushPaint();
 		assertEquals(1_000_000, grid.getItemCount());
@@ -435,6 +436,45 @@ public class GridVisibleRangeSupport_Test {
             }
 		}
 		return false;
+	}
+
+	/*
+	 * Gives the shell a client area of the given size, which holds the Grid, and, if the shell is
+	 * shown, waits until it does. A fixed outer size (shell.setSize) is not enough on GTK. There SWT
+	 * subtracts the window manager trim it has cached per trim style: Shell.adjustTrim keeps
+	 * display.trimWidths and trimHeights and accepts up to 128 pixels, and Display loads them from
+	 * $HOME/.swt/trims.prefs and saves them there on release, so the cache can come from earlier test
+	 * JVMs of the reactor. In release verification run 46259855051 (Xvfb and openbox) the cached trim
+	 * was 116 x 37, while openbox's frame is 1 x 20 at the top left. So the client area of a 380x260
+	 * shell was 264x223, narrower than the 360-pixel Grid ("screen capture is clipped by Shell"). The
+	 * same 54 grid test classes, in the same order, had passed in run 46229275170; only the modules
+	 * that ran earlier differed. computeTrim adds the same cached trim that setSize subtracts, so the
+	 * client area comes out as asked whatever is cached.
+	 */
+	private void sizeShellClient(final int width, final int height) {
+		final Rectangle trim = shell.computeTrim(0, 0, width, height);
+		shell.setSize(trim.width, trim.height);
+		if (shell.isVisible()) {
+			awaitClientHoldsGrid();
+		}
+	}
+
+	/* the window manager applies a resize asynchronously: waits for the client area, fails after 2 s */
+	private void awaitClientHoldsGrid() {
+		final long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
+		while (!clientHoldsGrid() && System.nanoTime() < deadline) {
+			if (!display.readAndDispatch()) {
+				java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L);
+			}
+		}
+		assertTrue("the shell's client area " + shell.getClientArea() + " must hold the Grid " + grid.getBounds()
+				+ " (shell " + shell.getBounds() + ")", clientHoldsGrid());
+	}
+
+	private boolean clientHoldsGrid() {
+		final Rectangle client = shell.getClientArea();
+		final Rectangle bounds = grid.getBounds();
+		return client.intersection(bounds).equals(bounds);
 	}
 
 	private void flushPaint() {
@@ -792,7 +832,7 @@ public class GridVisibleRangeSupport_Test {
 			gridColumn.setWidth(110);
 		}
 		grid.setSize(360, 220);
-		shell.setSize(390, 270);
+		sizeShellClient(390, 270);
 		flushPaint();
 
 		GridVisibleRange top = grid.getVisibleRange();
@@ -823,7 +863,7 @@ public class GridVisibleRangeSupport_Test {
 		int rowsBeforeResize = shifted.getItems().length;
 		int columnsBeforeResize = shifted.getColumns().length;
 		grid.setSize(620, 340);
-		shell.setSize(650, 390);
+		sizeShellClient(650, 390);
 		flushPaint();
 		GridVisibleRange resized = grid.getVisibleRange();
 		assertTrue("larger screenshot viewport must not expose fewer rows",
