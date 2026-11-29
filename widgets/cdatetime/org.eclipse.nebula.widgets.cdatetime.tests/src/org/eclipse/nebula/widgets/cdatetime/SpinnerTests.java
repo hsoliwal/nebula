@@ -27,7 +27,6 @@ public class SpinnerTests extends AbstractVTestCase {
 		long original = tester.getSelection().getTime();
 		System.out.println(original);
 
-		activateNativeSpinnerShell();
 		clickNativeStepper(spinner, true);
 
 		long time = tester.getSelection().getTime();
@@ -94,29 +93,6 @@ public class SpinnerTests extends AbstractVTestCase {
 		return new Point(x, y);
 	}
 
-	/**
-	 * A standalone Tycho test starts with a fresh X11 window manager session.
-	 * Its first synthetic left click may only activate the test shell; a full
-	 * suite may have activated it through an earlier native GUI test.
-	 * Require real SWT activation before posting a Spinner mouse event.
-	 * Never repeat an edit or suppress the original selection assertions.
-	 */
-	private void activateNativeSpinnerShell() {
-		if (!"gtk".equals(SWT.getPlatform())) return;
-		final boolean[] active = {false};
-		for (int attempt = 0; attempt < 100; attempt++) {
-			syncExec(() -> getShell().forceActive());
-			processEvents();
-			syncExec(() -> active[0] = getDisplay().getActiveShell() == getShell());
-			if (active[0]) {
-				System.out.println("CDATETIME_NATIVE_SHELL_ACTIVE=PASS attempt=" + attempt);
-				return;
-			}
-			pause(20);
-		}
-		throw new AssertionError("native Spinner test shell did not activate under GTK");
-	}
-
 	private void clickNativeStepper(VNative<Spinner> spinner, boolean increase) {
 		final Point[] screen = new Point[1];
 		syncExec(() -> {
@@ -132,22 +108,39 @@ public class SpinnerTests extends AbstractVTestCase {
 					+ " focus=" + control.getDisplay().getFocusControl());
 		});
 		final int[] nativeSelections = {0};
+		final int[] mouseDowns = {0};
 		final Listener probe = event -> {
 			nativeSelections[0]++;
 			System.out.println("CDATETIME_NATIVE_SELECTION_EVENT count=" + nativeSelections[0]
 					+ " value=" + spinner.getControl().getSelection());
 		};
-		syncExec(() -> spinner.getControl().addListener(SWT.Selection, probe));
+		final Listener nativeDown = event -> {
+			mouseDowns[0]++;
+			System.out.println("CDATETIME_NATIVE_MOUSEDOWN_FILTER widget=" + event.widget
+					+ " target=" + spinner.getControl() + " button=" + event.button
+					+ " x=" + event.x + " y=" + event.y);
+		};
+		syncExec(() -> {
+			spinner.getControl().addListener(SWT.Selection, probe);
+			spinner.getControl().getDisplay().addFilter(SWT.MouseDown, nativeDown);
+		});
 		try {
 			moveTo(screen[0].x, screen[0].y);
-			syncExec(() -> System.out.println("CDATETIME_NATIVE_POINTER_DIAG expected="
-					+ screen[0] + " actual=" + spinner.getControl().getDisplay().getCursorLocation()));
+			syncExec(() -> System.out.println("CDATETIME_NATIVE_HIT_DIAG expected="
+					+ spinner.getControl() + " underCursor="
+					+ spinner.getControl().getDisplay().getCursorControl()
+					+ " expectedScreen=" + screen[0]
+					+ " actualScreen=" + spinner.getControl().getDisplay().getCursorLocation()));
 			click();
 		} finally {
-			syncExec(() -> spinner.getControl().removeListener(SWT.Selection, probe));
+			syncExec(() -> {
+				spinner.getControl().getDisplay().removeFilter(SWT.MouseDown, nativeDown);
+				spinner.getControl().removeListener(SWT.Selection, probe);
+			});
 		}
-		syncExec(() -> System.out.println("CDATETIME_NATIVE_AFTER_DIAG nativeEvents="
-				+ nativeSelections[0] + " selection=" + spinner.getControl().getSelection()
+		syncExec(() -> System.out.println("CDATETIME_NATIVE_AFTER_DIAG mouseDowns="
+				+ mouseDowns[0] + " nativeEvents=" + nativeSelections[0]
+				+ " selection=" + spinner.getControl().getSelection()
 				+ " focus=" + spinner.getControl().getDisplay().getFocusControl()));
 	}
 
