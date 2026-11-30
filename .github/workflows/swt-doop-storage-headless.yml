@@ -73,7 +73,9 @@ jobs:
               report = ET.parse(path).getroot()
               for count in ('failures', 'errors', 'skipped'):
                   assert int(report.attrib.get(count, 0)) == 0, f'{path}: {count}'
-              names.update(item.attrib.get('name', '') for item in report.iter('testcase'))
+              # The console launcher's XML names a test method 'name()'.
+              names.update(item.attrib.get('name', '').removesuffix('()')
+                           for item in report.iter('testcase'))
           required = {
               'rangeIterationVisitsOnlyResidentItemsInTheRequestedWindow',
               'identityQueriesAgreeWithAFirstMatchScanUnderRandomEdits',
