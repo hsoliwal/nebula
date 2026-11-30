@@ -12,8 +12,9 @@
 >   #660; #684; #725) are not listed, because DrawnBrowser is not part of any
 >   feature on the update site. #756,
 >   #757 and #763 were merged into other branches and are not on `master`.
-> - GitHub counts 715 merged pull requests in this fork as of 2026-11-30, some
->   of them merged into other branches. Earlier changes are not itemised here.
+> - GitHub counts 716 merged pull requests in this fork as of 2026-11-30
+>   (including #768), some of them merged into other branches. Earlier changes
+>   are not itemised here.
 > - Measured numbers are copied from the pull request that made the change.
 >   Unless a line says otherwise, they come from the author's local runs on
 >   Windows with stock SWT 3.135 and Java 21, and several of those pull requests
@@ -202,9 +203,9 @@ mode.
   of their subtree in original mode too, with the work bounded by the rows on
   screen (#760).
 - Accessibility, in both modes (#768): when the Grid has no columns (before the
-  first column is added, after the last one is disposed, or in an `SWT.VIRTUAL`
-  Grid), asking for a row's accessible location no longer fails on the empty
-  column list.
+  first column is added or after the last one is disposed, including in an
+  `SWT.VIRTUAL` Grid), asking for a row's accessible location no longer fails
+  on the empty column list.
 
 ### Paint allocations (#759, both modes)
 
