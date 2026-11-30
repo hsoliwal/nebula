@@ -64,7 +64,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: hsoliwal/com.synexia
-          ref: agent/nebula-native-pinned-header-20261130-v2
+          ref: 14c5499dcd2455034c31438d1532e5b08d4a1dc8
           token: ${{ secrets.SYNEXIA_RECIPE_READ_TOKEN }}
           path: .m3-verified-recipe
           sparse-checkout: synexia-openrewrite-recipes
