@@ -150,4 +150,61 @@ public class VncViewerNativeTest {
             }
         }
     }
+    @Test public void layeredViewportOwnsOneVncCanvasAcrossNativePanAndZoom() throws Exception {
+        Display display = Display.getCurrent();
+        boolean ownDisplay = display == null;
+        if (ownDisplay) display = new Display();
+        try {
+            Shell shell = new Shell(display, SWT.ON_TOP | SWT.SHELL_TRIM);
+            try {
+                shell.setLayout(new FillLayout());
+                shell.setSize(640, 440);
+                org.eclipse.swt.custom.LayeredViewport viewport =
+                        new org.eclipse.swt.custom.LayeredViewport(shell, SWT.NONE);
+                VncViewer viewer = new VncViewer(viewport, SWT.NONE);
+                shell.open();
+                shell.forceActive();
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+                while (viewport.getClientArea().width < 300 && System.nanoTime() < deadline) {
+                    while (display.readAndDispatch()) { /* SWT native UI thread */ }
+                    display.update();
+                    Thread.sleep(10);
+                }
+                assertTrue("native SWT viewport did not become visible",
+                        viewport.getClientArea().width >= 300);
+                org.eclipse.swt.custom.LayeredViewport.Layer desktop =
+                        viewport.addExclusiveControlLayer("VNC", viewer, 24, 32, 240, 160);
+                assertSame(viewer, viewport.getControl(desktop));
+                assertEquals(new Rectangle(24, 32, 240, 160), viewer.getBounds());
+                assertFalse("VNC Canvas construction must not connect a socket",
+                        viewer.isConnected());
+                boolean duplicateRejected = false;
+                try {
+                    viewport.addExclusiveControlLayer("duplicate VNC", viewer, 0, 0, 10, 10);
+                } catch (IllegalArgumentException expected) {
+                    duplicateRejected = true;
+                }
+                assertTrue("one native VNC Control cannot have two exclusive layers",
+                        duplicateRejected);
+                assertEquals(1, viewport.getLayers().length);
+                viewport.setOrigin(12, 8);
+                assertEquals(new Rectangle(12, 24, 240, 160), viewer.getBounds());
+                viewport.setZoom(2.0);
+                assertEquals(new Rectangle(24, 48, 480, 320), viewer.getBounds());
+                desktop.setVisible(false);
+                assertFalse(viewer.getVisible());
+                desktop.setVisible(true);
+                assertTrue(viewer.getVisible());
+                desktop.remove();
+                assertEquals(0, viewport.getLayers().length);
+                assertFalse("detaching a viewport layer must not dispose VNC",
+                        viewer.isDisposed());
+            } finally {
+                if (!shell.isDisposed()) shell.dispose();
+            }
+        } finally {
+            if (ownDisplay && !display.isDisposed()) display.dispose();
+        }
+    }
+
 }
