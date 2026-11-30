@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: Apache-2.0
+# Draft source-recipe proof only. Not an admission or merge signal for native Grid.
+name: Nebula Grid zero-column accessibility canonical Java21 OpenRewrite proof
+on:
+  push:
+    branches:
+      - proof/nebula-grid-columnless-a11y-20261130
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nebula-grid-columnless-a11y-recipe-proof-20261130
+  cancel-in-progress: false
+
+jobs:
+  exact-recipe-sdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      MAVEN_OPTS: '-Xmx2048m'
+    steps:
+      - name: Checkout exact Nebula source baseline without credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Checkout exact canonical Synexia recipe PR head without credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: hsoliwal/com.synexia
+          ref: 014f4017ccc801a92a2266f37cea23afcbfc325e
+          path: synexia
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Install Java 21 for real Maven/OpenRewrite SDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: synexia/synexia-openrewrite-recipes/task-crates/nebula-grid-columnless-a11y-20261130/pom.xml
+      - name: Verify exact source owners and recipe SHA before executing
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'ee5cc892e70107701cc193cffb61d67102a5f0c1'
+          test "$(git -C synexia rev-parse HEAD)" = '014f4017ccc801a92a2266f37cea23afcbfc325e'
+          test "$(git hash-object widgets/grid/org.eclipse.nebula.widgets.grid/src/org/eclipse/nebula/widgets/grid/Grid.java)" = '20ed61d605b2fbaab8c22ee80e07655968bb857d'
+          test "$(git hash-object widgets/grid/org.eclipse.nebula.widgets.grid.test/src/org/eclipse/nebula/widgets/grid/GridPinnedRows_Test.java)" = '56d0e794559b31f6f449f9a663ac9d3b9b3d07c7'
+          java -version
+          mvn -version
+          echo 'CURRENT_NEBULA_OWNER_SOURCE_SEAL_PASS (not native qualification)'
+      - name: Execute real canonical Java21 OpenRewrite, fixed point and refusal JUnit
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash synexia/synexia-openrewrite-recipes/task-crates/nebula-grid-columnless-a11y-20261130/verify_canonical_openrewrite.sh
+      - name: Retain actual Surefire XML and failure receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nebula-grid-columnless-a11y-20261130-recipe-proof
+          path: |
+            synexia/synexia-openrewrite-recipes/task-crates/nebula-grid-columnless-a11y-20261130/target/nebula-grid-columnless-a11y-20261130/surefire-reports/
+          if-no-files-found: warn
+          retention-days: 14
