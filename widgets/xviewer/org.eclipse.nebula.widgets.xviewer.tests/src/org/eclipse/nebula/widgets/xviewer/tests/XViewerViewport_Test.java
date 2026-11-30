@@ -57,8 +57,23 @@ public class XViewerViewport_Test {
    private static final int KIDS = 9;
    /** Visible rows of a 600 px tree plus native overscan, with headroom. */
    private static final int MATERIALIZED_BOUND = 256;
-   /** Rows above and below the shown rows a native row request may still be for (rounding of the scroll bar). */
+   /**
+    * Where the scroll bar counts rows (not GTK): rows above and below the shown rows a native row request may still be
+    * for (rounding of the scroll bar). See {@link #requestableRows(Tree)}.
+    */
    private static final int WINDOW_SLACK = 2;
+   /**
+    * GTK3 only: pixels above or below the shown rows that the native tree still paints, and so asks rows for. GTK 3.24's
+    * {@code gtk_tree_view_draw} paints the rows through a {@code GtkPixelCache} ({@code _gtk_pixel_cache_draw} with
+    * {@code draw_bin}), whose surface is the view plus {@code DEFAULT_EXTRA_SIZE} = 64 px of the tree
+    * ({@code gtkpixelcache.c}, {@code _gtk_pixel_cache_create_surface_if_needed}). {@code _gtk_pixel_cache_set_position}
+    * puts that band below the view when it moves down, above it when it moves up, and above it at the end of the tree
+    * ({@code MIN (view_pos.y, canvas_rect->height - cache->surface_h)}). Every row in the band is drawn, so the cell
+    * data function asks for it (SWT.SetData). This is the original widget's own bounded overscan: release verification
+    * run 46277658456 asked for row 99976 while rows 99979.. were shown at the end (page 479 px of 23 px rows), which
+    * is the first row of that band.
+    */
+   private static final int GTK_PIXEL_CACHE_EXTRA = 64;
    /**
     * Scroll positions a GTK round trip may paint between its two ends: about 13 frame-clock frames per 200 ms
     * animated leg, two legs, with headroom.
@@ -88,7 +103,8 @@ public class XViewerViewport_Test {
       assertTrue(viewer.getContentProvider() instanceof XViewerViewportContentProvider);
       assertTrue(((XViewerViewportContentProvider) viewer.getContentProvider()).getDelegate() instanceof Model);
       // the root rows the native tree asks for, seen after the viewer's own SetData listener has filled them; while
-      // scrolling, each must be a row the tree shows at that moment, and the scroll positions they are shown at count
+      // scrolling, each must be a row the tree shows at that moment (on GTK, or one its pixel cache paints next to
+      // them, see requestableRows), and the scroll positions they are shown at count
       Set<Integer> requestedRoots = new HashSet<>();
       List<String> outsideWindow = new ArrayList<>();
       Set<Integer> requestTops = new HashSet<>();
@@ -101,8 +117,10 @@ public class XViewerViewport_Test {
          if (scrolling[0]) {
             int[] window = shownWindow((Tree) event.widget);
             requestTops.add(Integer.valueOf(window[0]));
-            if (event.index < window[0] - WINDOW_SLACK || event.index > window[0] + window[1] + WINDOW_SLACK) {
-               outsideWindow.add(event.index + " (top " + window[0] + ", page " + window[1] + ")"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+            int[] requestable = requestableRows((Tree) event.widget);
+            if (event.index < requestable[0] || event.index > requestable[1]) {
+               outsideWindow.add(event.index + " (top " + window[0] + ", page " + window[1] + ", requestable " //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+                  + requestable[0] + ".." + requestable[1] + ")"); //$NON-NLS-1$ //$NON-NLS-2$
             }
          }
       });
@@ -128,8 +146,9 @@ public class XViewerViewport_Test {
       assertEquals("one request per root row", first, bridge.getMaterializedRootCount());
 
       // SWT GTK3 animates setTopItem (see settleScroll): a frame painted while the animation runs shows, and so
-      // materializes, a page of rows between the two ends. Such rows are legitimate only if they are on screen when
-      // the native tree asks for them; no other row may be materialized while scrolling.
+      // materializes, a page of rows between the two ends. Such rows are legitimate only if they are on screen (on
+      // GTK, or in its pixel-cache band) when the native tree asks for them; no other row may be materialized while
+      // scrolling.
       scrolling[0] = true;
       tree.setTopItem(tree.getItem(ROOTS - 1));
       tree.update();
@@ -464,6 +483,27 @@ public class XViewerViewport_Test {
       long rows = ROOTS;
       long max = Math.max(1, bar.getMaximum());
       return new int[] {(int) (bar.getSelection() * rows / max), (int) ((bar.getThumb() * rows + max - 1) / max)};
+   }
+
+   /**
+    * The root rows a native row request may be for now: {first, last}, read from the vertical scroll bar like
+    * {@link #shownWindow(Tree)}. On GTK the bar counts pixels, and these are exactly the rows that meet the shown pixels
+    * widened by {@link #GTK_PIXEL_CACHE_EXTRA} above and below (all {@link #ROOTS} root rows have one height while
+    * requests are checked); no rounding slack is added. Elsewhere the bar counts rows, and these are the shown rows
+    * plus {@link #WINDOW_SLACK} above and below, as they are also on GTK while the bar has no extent yet.
+    */
+   private static int[] requestableRows(Tree tree) {
+      org.eclipse.swt.widgets.ScrollBar bar = tree.getVerticalBar();
+      if (!"gtk".equals(SWT.getPlatform()) || bar.getMaximum() <= 0) { //$NON-NLS-1$
+         int[] window = shownWindow(tree);
+         return new int[] {window[0] - WINDOW_SLACK, window[0] + window[1] + WINDOW_SLACK};
+      }
+      long rows = ROOTS;
+      long max = bar.getMaximum();
+      long from = Math.max(0L, (long) bar.getSelection() - GTK_PIXEL_CACHE_EXTRA);
+      long to = Math.min(max, (long) bar.getSelection() + bar.getThumb() + GTK_PIXEL_CACHE_EXTRA);
+      // the band is the pixels [from, to): rows from the one holding pixel from to the one holding the band's end
+      return new int[] {(int) (from * rows / max), (int) ((to * rows - 1) / max)};
    }
 
    /** SHA-256 of the control's own rendering (Control.print), independent of window occlusion. */
