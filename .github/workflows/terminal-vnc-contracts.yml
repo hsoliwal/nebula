@@ -440,7 +440,7 @@ jobs:
           root = Path('widgets/vnc/org.eclipse.nebula.widgets.vnc.tests/target')
           reports = sorted(root.rglob('TEST-*.xml'))
           assert reports, 'no JUnit XML reports: tests were not executed'
-          found, executed, methods = set(), 0
+          found, executed, methods = set(), 0, set()
           for file in reports:
               elem = ET.parse(file).getroot()
               if elem.tag == 'testsuites':
