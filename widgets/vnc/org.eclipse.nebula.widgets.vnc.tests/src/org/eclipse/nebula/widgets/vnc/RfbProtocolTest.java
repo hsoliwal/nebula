@@ -117,7 +117,8 @@ public final class RfbProtocolTest {
         ByteArrayOutputStream update = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(update);
         out.writeByte(0); out.writeByte(0); out.writeShort(1);
-        out.writeShort(0); out.writeShort(0); out.writeShort(3); out.writeShort(2);
+        out.writeShort(65535); out.writeShort(32768); // DesktopSize origin is ignored
+        out.writeShort(3); out.writeShort(2);
         out.writeInt(-223); // DesktopSize
         ByteArrayOutputStream wire = new ByteArrayOutputStream();
         try (RfbClient client = RfbClient.open(new ByteArrayInputStream(scriptedServer(1,2,1,update.toByteArray())),
@@ -129,6 +130,22 @@ public final class RfbProtocolTest {
         byte[] sent = wire.toByteArray();
         assertEquals(3, sent[sent.length - 10] & 0xff); // FramebufferUpdateRequest
         assertEquals(0, sent[sent.length - 9] & 0xff); // full, not incremental
+    }
+
+
+    @Test
+    public void desktopResizeInvalidDimensionsFailClosed() throws IOException {
+        ByteArrayOutputStream update = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(update);
+        out.writeByte(0); out.writeByte(0); out.writeShort(1);
+        out.writeShort(65535); out.writeShort(1); // position is still ignored
+        out.writeShort(0); out.writeShort(2); // invalid zero-width framebuffer
+        out.writeInt(-223); // DesktopSize
+        try (RfbClient client = RfbClient.open(
+                new ByteArrayInputStream(scriptedServer(1, 2, 1, update.toByteArray())),
+                new ByteArrayOutputStream(), true)) {
+            assertThrows(IOException.class, client::nextFrame);
+        }
     }
 
     @Test

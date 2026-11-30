@@ -989,9 +989,7 @@ public final class RfbClient implements AutoCloseable {
                             case 1 -> framebuffer.copyRect(x, y, w, h,
                                     input.readUnsignedShort(), input.readUnsignedShort());
                             case -223 -> {
-                                if (x != 0 || y != 0) {
-                                    throw new IOException("invalid RFB DesktopSize origin");
-                                }
+                                // RFC 6143 §7.8.2: DesktopSize x/y are ignored.
                                 framebuffer.resize(w, h);
                                 resized = true;
                             }
