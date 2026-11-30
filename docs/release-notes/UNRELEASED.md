@@ -8,8 +8,9 @@
 > - Covers the pull requests merged into `master` from #653 to #767
 >   (2026-11-24 to 2026-11-30) that change shipped widget code, and the version
 >   changes of #754. Pull requests that change only tests, CI or documentation
->   are not listed. The DrawnBrowser changes (#684, #725) are not listed,
->   because DrawnBrowser is not part of any feature on the update site. #756,
+>   are not listed. The DrawnBrowser changes (#655, which carries #659 and
+>   #660; #684; #725) are not listed, because DrawnBrowser is not part of any
+>   feature on the update site. #756,
 >   #757 and #763 were merged into other branches and are not on `master`.
 > - GitHub counts 715 merged pull requests in this fork as of 2026-11-30, some
 >   of them merged into other branches. Earlier changes are not itemised here.
@@ -52,6 +53,11 @@
   `CDateTime` itself, not the selected day.
 - **Grid scroll bars after adds** (#749): in viewport mode the raw native
   `ScrollBar` updates on the next paint. See "Grid".
+- **XViewer content provider.** When the tree was created with `SWT.VIRTUAL`
+  and you set a plain `ITreeContentProvider`, `getContentProvider()` returns an
+  `XViewerViewportContentProvider`, and its `getDelegate()` returns the provider
+  you set (`XViewer.setContentProvider` Javadoc). This predates the pull
+  requests itemised here.
 - **Platform requirements:**
   - #754 found that none of the 72 bundles it compared with their V3.4.0
     release raised its Java requirement.
@@ -83,11 +89,14 @@ initialised:
   viewport mode.
 - The class documentation describes viewport mode this way: the control holds
   only the rows on screen, and the widget mediates the rest. The changes listed
-  below add no wrapper control, never force `SWT.VIRTUAL` and add no
-  `SWT.SetData` callbacks. Most of the gains apply to `SWT.VIRTUAL` widgets with
-  large models; a widget still holds every item you create yourself.
-- In Grid and Gallery, the fixes for defects inherited from upstream apply only
-  in viewport mode. Original mode keeps the stock behaviour.
+  below add no wrapper control, never force `SWT.VIRTUAL` and add no new
+  automatic `SWT.SetData` callbacks. Most of the gains apply to `SWT.VIRTUAL`
+  widgets with large models; a widget still holds every item you create
+  yourself.
+- Most Grid and Gallery fixes for defects inherited from upstream apply only in
+  viewport mode (`GridViewport.UPSTREAM_FIXES`); original mode keeps the stock
+  behaviour. These apply in both modes: #698, #759, and #760's GTK re-measure
+  and sticky-row push-away.
 
 **XViewer does not read this switch.** When its tree was created with
 `SWT.VIRTUAL` and its content provider is a plain `ITreeContentProvider`,
@@ -97,8 +106,9 @@ separate opt-in and is off by default (see "XViewer").
 
 ## Grid
 
-The selection, memory and add-performance changes below apply in viewport mode.
-Original mode keeps the stock code paths.
+#716, #729, #734, #744, #749 and #750 apply in viewport mode only; original
+mode keeps the stock code paths for them. #698 applies in both modes, except
+that forgetting the cells of released rows happens in viewport mode only.
 
 ### Selection on a flat `SWT.VIRTUAL` Grid no longer creates an item per selected row
 
@@ -132,12 +142,16 @@ Original mode keeps the stock code paths.
   - `remove(0, n-1)` of unread rows: 89.7 s before, 0.38 s after.
   - `selectAll()` on a virtual Grid no longer throws
     `ConcurrentModificationException`.
-- **Cell selection under memory pressure (#661).** When the bitmap allocation
-  for a new cell-selection row fails, the earlier selection now stays intact.
-  Before, earlier selected rows could drop out of the selection, or their
-  columns could be attributed to a row that was never selected. The pull request
-  reproduced the defect on a separate model of the method, not in this
-  repository's tests.
+
+### Grid model API (#661)
+
+- `org.eclipse.nebula.widgets.grid.model.RowSelection` is a public model class
+  new in this fork (`@since 1.3`). The `Grid` widget itself does not use it.
+  When the bitmap allocation for a new cell-selection row fails, the class now
+  leaves the earlier selection intact. Before, earlier selected rows could drop
+  out of the selection, or their columns could be attributed to a row that was
+  never selected. The pull request reproduced the defect on a separate model of
+  the method, not in this repository's tests.
 
 ### Memory per item (#744)
 
@@ -188,7 +202,7 @@ mode.
   of their subtree in original mode too, with the work bounded by the rows on
   screen (#760).
 
-### Paint allocations (#759)
+### Paint allocations (#759, both modes)
 
 - Looking up cell spans no longer allocates an `Iterator` for every painted cell.
   Each paint reuses two span plans held by the Grid instead of building new
@@ -232,7 +246,9 @@ All three changes apply in viewport mode. Original mode
 ## XViewer
 
 - **Opt-in bounded precompute (#709, #730).** By default, XViewer still fills
-  its full precomputed-value map, so default behaviour is unchanged.
+  its full precomputed-value map. One change applies by default (#730): in an
+  `SWT.VIRTUAL` viewport, a row requested while its parent is being ordered is
+  filled once the order is known.
   - With `XViewer.setBoundedPreCompute(true)` or
     `-Dnebula.xviewer.boundedPreCompute=true`, an `SWT.VIRTUAL` XViewer served
     from a plain `ITreeContentProvider` keeps a bounded window of values per
@@ -271,7 +287,7 @@ All three changes apply in viewport mode. Original mode
   - Tab now reaches a `VCanvas` panel from a native control through SWT's own
     traversal. A native control's Traverse listeners still see the Tab and can
     veto it. Clicking a `NO_FOCUS` or disabled virtual control, or empty canvas
-    space, still leaves the focus where it was (not covered on Cocoa; see
+    space, still leaves the focus where it was (two cases are not covered; see
     "Known limitations").
   - A SIMPLE `CDateTime` is a Tab stop again, as it was up to Nebula 2.3.0. An
     upstream change from 2020 (Bug 560694, first released in 2.4.0) had removed
@@ -335,8 +351,11 @@ Set in #754 from a japicmp comparison against the V3.4.0 release jars
   rows' values can be evicted before they paint (#709, #730).
 - **XViewer on GTK:** reading the top row (`Tree.getTopItem()`) can paint rows,
   and so request SetData, inside SWT (#730).
-- **CWT focus on Cocoa:** clicking a `NO_FOCUS` virtual control or an empty area
-  of a `VCanvas` may focus the canvas; this case is not covered (#753).
+- **CWT focus, cases not covered by #753:**
+  - On Cocoa, clicking a `NO_FOCUS` virtual control or an empty area of a
+    `VCanvas` may focus the canvas.
+  - On win32, for a canvas with DragDetect and MouseDown listeners, SWT calls
+    `setFocusOnMouseDown` before VTracker sees the MouseDown.
 - **Extra paints forced by GTK3.** These are documented in the tests and do not
   come from the widget:
   - a hidden Grid shown in an unselected `CTabFolder` tab gets a second one-row
@@ -373,8 +392,8 @@ Set in #754 from a japicmp comparison against the V3.4.0 release jars
     removed their `skipTests` setting. `cdatetime.tests` keeps `skipTests` in
     routine CI.
 - **`Cross-repo SWT DOOP sparse storage Java 21`** (#764) compiles SWT's
-  `VirtualItemStorage` at a pinned SWT commit and runs its 7 JUnit 5 tests. The
-  tests passed from the start, but the job's report check failed on `master`
+  `VirtualItemStorage` at a pinned SWT commit and runs its 7 JUnit 5 tests. In
+  `master` run 46290357444 all 7 tests passed, but the report check failed
   because of the console launcher's `name()` test names; #767 fixed the check.
 - **`Nebula Grid viewport contracts (GTK3)`**, on the last head of #760 (run
   46269946029): viewport job 910 tests with 1 failure; original job 897 tests
