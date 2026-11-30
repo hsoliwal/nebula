@@ -4,7 +4,8 @@
 > release name, the update site or a date. Bundle and feature versions are set
 > in #754 (see "Versions").
 >
-> - Checked against `master` at `0c3da6e2bbab` (merge of #768, 2026-11-30).
+> - Checked against `master` at `0c3da6e2bbab` (merge of #768, 2026-11-30);
+>   the test status also covers #770 and #773 (merged at `71314ab53a92`).
 > - Covers the pull requests merged into `master` from #653 to #768
 >   (2026-11-24 to 2026-11-30) that change shipped widget code, and the version
 >   changes of #754. Pull requests that change only tests, CI or documentation
@@ -27,16 +28,17 @@
   upstream's `org.eclipse.*` bundle names, the "Eclipse Nebula" vendor and
   upstream's SCM metadata, so its version numbers can collide with a future
   upstream release that uses the same numbers for different content (#754).
-- **`cdatetime.tests`**: #773 fixed `SpinnerTests.testSpinnerSelection` (a
-  change to the test only), and the module now runs in routine CI. Release
-  verification has not run it since (see "Test status"). The GTK3 behaviour
-  behind the failure, `Spinner.toDisplay` and `Display.map` not starting at the
-  Spinner's top left corner, is left to the SWT owner.
-- **Grid GTK3 contract failures left to the owner** (#760): native-look parity
-  on GTK (the Grid's native theme exists for win32 only) and viewport-only tests
-  that also run in the original-mode job.
-- **Release verification has not run on `master`** since #753. The results
-  under "Test status" come from runs on pull-request branches.
+- **`Spinner.toDisplay` and `Display.map` on GTK3** do not start at the
+  Spinner's top left corner. #773 changed only the test (`cdatetime.tests` now
+  passes in routine CI and in release verification, see "Test status"); the
+  SWT behaviour itself is left to the SWT owner.
+- **Grid GTK3 contract failures** (#760) are in the tests, not the widget:
+  the eight original-mode failures are tests of viewport-only behaviour that
+  run without the suite's existing viewport assumption, and the native-look
+  test applies its win32 residuals on GTK, where the Grid's native theme does
+  not exist. The test fixes are pending.
+- **Release verification passed on `master`** at `71314ab53a92` (the merge
+  of #773, run 46413190604). It has not been re-run on later `master` commits.
 
 ## Before you upgrade
 
@@ -383,6 +385,11 @@ Set in #754 from a japicmp comparison against the V3.4.0 release jars
   after #767 (runs 46335723023 and 46335722855).
 - **`Nebula release verification`** runs every active widget test module with
   failures fatal, on dispatch or on pushes to `release/**`.
+  - On `master` at `71314ab53a92` (the merge of #773, run 46413190604,
+    2026-11-30) it passed: all 7 jobs green, 2,060 tests in 45 modules with
+    0 failures, 0 errors and 63 skipped. That includes `cdatetime.tests`
+    (73 run, 0 failures; `SpinnerTests` 3/3, `FocusTests` 15/15) and
+    `XViewerViewport_Test` 7/7. The earlier runs below are on older commits.
   - On `7868fa4355ed` (run 46122407693) it failed in `cwt.tests` and
     `compositetable.tests`; `cdatetime.tests` was skipped because it depends on
     `cwt.tests`.
@@ -391,8 +398,8 @@ Set in #754 from a japicmp comparison against the V3.4.0 release jars
     311/311. `cdatetime.tests` had 2 failures, both in `SpinnerTests`:
     `testSpinnerFieldNext` (fixed in #761 after that run) and
     `testSpinnerSelection`, whose first left click produced no native event
-    (fixed in #773, see below). Neither fix has been re-run in release
-    verification.
+    (fixed in #773, see below). Both fixes passed in release verification
+    run 46413190604 on `master`.
   - Run 46269751926, on the branch of #762: `grid.test` 311/0 and
     `xviewer.tests` 38/0. #762 fixed an environmental `grid.test` failure caused
     by SWT GTK's cached window trim.
@@ -403,13 +410,14 @@ Set in #754 from a japicmp comparison against the V3.4.0 release jars
 - **`SpinnerTests.testSpinnerSelection` on GTK3** (#773, a change to the test
   only). The test mapped its click point with `Spinner.toDisplay`. On GTK3 that
   mapping starts at the Spinner's increment button instead of the Spinner's top
-  left corner, so the first click landed outside the shell and reached no SWT
-  control. The test now maps the point through the Spinner's parent and clicks
-  only once SWT reports the Spinner under the pointer. The GTK3
+  left corner, so every click point was mis-mapped; the first click, where
+  the assertion stopped, landed outside the shell and reached no SWT control.
+  The test now maps the point through the Spinner's parent and clicks only
+  once SWT reports the Spinner under the pointer. The GTK3
   `Spinner.toDisplay` and `Display.map` behaviour itself is unchanged and is
   left to the SWT owner.
-- **`Original CDateTime native Spinner stepper acceptance`** builds SWT at
-  `5b210df8be08` again (#773), the commit that the shared receiver script
+- **`Original CDateTime native Spinner stepper acceptance`** now builds SWT at
+  `5b210df8be08` (#773), the commit that the shared receiver script
   expects. #770 had moved that script's pin without updating this workflow.
 - **`Cross-repo SWT DOOP sparse storage Java 21`** (#764) compiles SWT's
   `VirtualItemStorage` at a pinned SWT commit and runs its 7 JUnit 5 tests. In
