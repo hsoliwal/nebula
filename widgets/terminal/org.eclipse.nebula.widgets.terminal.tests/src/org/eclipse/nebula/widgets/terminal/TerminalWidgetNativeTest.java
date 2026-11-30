@@ -81,4 +81,62 @@ public final class TerminalWidgetNativeTest {
             }
         }
     }
+    @Test public void layeredViewportKeepsTerminalFixedAndReleasesItsClipboard() throws Exception {
+        Display display = Display.getDefault();
+        assertSame("Terminal integration requires the SWT UI thread",
+                display.getThread(), Thread.currentThread());
+        Shell shell = new Shell(display, SWT.ON_TOP | SWT.SHELL_TRIM);
+        Clipboard clipboard = null;
+        try {
+            shell.setLayout(new FillLayout());
+            shell.setSize(640, 440);
+            org.eclipse.swt.custom.LayeredViewport viewport =
+                    new org.eclipse.swt.custom.LayeredViewport(shell, SWT.NONE);
+            TerminalWidget widget = new TerminalWidget(viewport, SWT.NONE);
+            ITerminalViewControl emulator = widget.getTerminalControl();
+            clipboard = emulator.getClipboard();
+            assertNotNull(emulator.getControl());
+            assertFalse(clipboard.isDisposed());
+            shell.open();
+            shell.forceActive();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+            while (viewport.getClientArea().width < 300 && System.nanoTime() < deadline) {
+                while (display.readAndDispatch()) { /* original SWT UI thread */ }
+                display.update();
+                Thread.sleep(10);
+            }
+            assertTrue("native SWT viewport has no visible client area",
+                    viewport.getClientArea().width >= 300);
+            org.eclipse.swt.custom.LayeredViewport.Layer console =
+                    viewport.addExclusiveControlLayer("Terminal", widget, 48, 50, 200, 100);
+            console.setFixed(true);
+            assertSame(widget, viewport.getControl(console));
+            assertEquals(new org.eclipse.swt.graphics.Rectangle(48, 50, 200, 100),
+                    widget.getBounds());
+            assertTrue("Eclipse terminal text Control was not laid out",
+                    emulator.getControl().getSize().x > 0);
+            assertFalse("Terminal construction must not connect a session",
+                    emulator.isConnected());
+            viewport.setOrigin(80, 60);
+            viewport.setZoom(1.5);
+            assertEquals("fixed terminal remains at its native viewport pixels",
+                    new org.eclipse.swt.graphics.Rectangle(48, 50, 200, 100),
+                    widget.getBounds());
+            console.setVisible(false);
+            assertFalse(widget.getVisible());
+            console.setVisible(true);
+            assertTrue(widget.getVisible());
+            console.remove();
+            assertFalse("layer detach does not dispose the app-owned Terminal",
+                    widget.isDisposed());
+            assertFalse("layer detach must preserve the Terminal clipboard",
+                    clipboard.isDisposed());
+        } finally {
+            if (!shell.isDisposed()) shell.dispose();
+        }
+        assertNotNull("the embedded Terminal must have a real Clipboard", clipboard);
+        assertTrue("native shell disposal closes the original terminal Clipboard",
+                clipboard.isDisposed());
+    }
+
 }

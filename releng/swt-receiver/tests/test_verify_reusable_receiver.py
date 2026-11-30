@@ -20,16 +20,16 @@ spec.loader.exec_module(reuse)
 
 # Independent source-bound expectations: a verifier edit cannot silently update
 # both sides of this fixture. The unchanged prepare owner is checked below.
-EXPECTED_PIN = "b2bb8e8245fc438c323cfcb4f40df68f9971fe1d"
+EXPECTED_PIN = "5b210df8be08755c5fbd56ee9149127b38bcafb8"
 EXPECTED_GC = "c1eb9ec833f5ecfe52c3f0535b88f337d448d0bb9272171c5885d8b1bae6ca46"
 EXPECTED_VERSION = "3.138.0-SNAPSHOT"
 EXPECTED_UPDATES = (
     "https://download.eclipse.org/eclipse/updates/4.42-I-builds/I20261112-2300/",
     "https://download.eclipse.org/eclipse/updates/latest",
 )
-OLD_PIN = "16b74941166fed0a20b026cb80bc32914ecb5d95"
+OLD_PIN = "b2bb8e8245fc438c323cfcb4f40df68f9971fe1d"
 OLD_GC = "51ccf2acd0c803258f1c9cee09f42f6806bd05eddae8cd176e9178414768c8c9"
-EXPECTED_CACHE = "nebula-swt3.138-gtk3-b2bb8e82-20261127-v1"
+EXPECTED_CACHE = "nebula-swt3.138-gtk3-5b210df8-20261130-v1"
 PLATFORMS = (
     "cocoa.macosx.aarch64", "cocoa.macosx.x86_64", "gtk.linux.aarch64",
     "gtk.linux.ppc64le", "gtk.linux.riscv64", "win32.win32.aarch64",
