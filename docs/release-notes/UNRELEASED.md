@@ -386,7 +386,8 @@ Set in #754 from a japicmp comparison against the V3.4.0 release jars
 - **`Nebula release verification`** runs every active widget test module with
   failures fatal, on dispatch or on pushes to `release/**`.
   - On `master` at `71314ab53a92` (the merge of #773, run 46413190604,
-    2026-11-30) it passed: all 7 jobs green, 2,060 tests in 45 modules with
+    2026-11-30) it passed: all 7 jobs green. The desktop-widgets job ran
+    2,058 tests in 44 modules (plus an isolated 2-test XYGraph re-run) with
     0 failures, 0 errors and 63 skipped. That includes `cdatetime.tests`
     (73 run, 0 failures; `SpinnerTests` 3/3, `FocusTests` 15/15) and
     `XViewerViewport_Test` 7/7. The earlier runs below are on older commits.
