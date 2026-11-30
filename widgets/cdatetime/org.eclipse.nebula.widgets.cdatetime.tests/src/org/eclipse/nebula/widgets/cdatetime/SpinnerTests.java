@@ -7,11 +7,14 @@ import org.eclipse.nebula.cwt.v.VNative;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Spinner;
 import org.eclipse.swt.widgets.Listener;
 
 public class SpinnerTests extends AbstractVTestCase {
+
+	private static final long POINTER_TIMEOUT_MILLIS = 5000;
 
 	private CdtTester tester;
 
@@ -113,14 +116,31 @@ public class SpinnerTests extends AbstractVTestCase {
 		return new Point(x, y);
 	}
 
+	/*
+	 * Clicks the centre of the native Spinner's increment or decrement button.
+	 *
+	 * The point is mapped to the display through the Spinner's parent, the
+	 * CDateTime. On GTK3, Spinner.toDisplay (and Display.map from the Spinner)
+	 * does not start at the Spinner's top left corner. SWT maps a Spinner from
+	 * the first child of the GDK window it is drawn on. GDK lists the newest
+	 * child first, and the GtkSpinButton creates its increment button's input
+	 * window last, so the mapping starts at that button. In CI,
+	 * Spinner.toDisplay(0, 0) was 117 px right of and 1 px below the Spinner's
+	 * top left corner, the click point lay outside the 143 px wide shell, and
+	 * the click reached no SWT control.
+	 *
+	 * The click is posted only once Display.getCursorControl(), SWT's own
+	 * hit test of the pointer, reports the Spinner under the pointer.
+	 */
 	private void clickNativeStepper(VNative<Spinner> spinner, boolean increase) {
 		final Point[] screen = new Point[1];
 		syncExec(() -> {
 			Spinner control = spinner.getControl();
-			Point center = nativeStepperCenter(control.getBounds(),
+			Rectangle bounds = control.getBounds();
+			Point center = nativeStepperCenter(bounds,
 					tester.getCDateTime().getTextWidget().getControl().getBounds(),
 					"gtk".equals(SWT.getPlatform()), increase);
-			screen[0] = control.toDisplay(center);
+			screen[0] = control.getParent().toDisplay(bounds.x + center.x, bounds.y + center.y);
 			System.out.println("CDATETIME_NATIVE_STEPPER_DIAG platform=" + SWT.getPlatform()
 					+ " increase=" + increase + " nativeBounds=" + control.getBounds()
 					+ " client=" + control.getClientArea() + " center=" + center
@@ -136,8 +156,7 @@ public class SpinnerTests extends AbstractVTestCase {
 		syncExec(() -> spinner.getControl().addListener(SWT.Selection, probe));
 		try {
 			moveTo(screen[0].x, screen[0].y);
-			syncExec(() -> System.out.println("CDATETIME_NATIVE_POINTER_DIAG expected="
-					+ screen[0] + " actual=" + spinner.getControl().getDisplay().getCursorLocation()));
+			awaitPointerOver(spinner.getControl(), screen[0]);
 			click();
 		} finally {
 			syncExec(() -> spinner.getControl().removeListener(SWT.Selection, probe));
@@ -145,6 +164,37 @@ public class SpinnerTests extends AbstractVTestCase {
 		syncExec(() -> System.out.println("CDATETIME_NATIVE_AFTER_DIAG nativeEvents="
 				+ nativeSelections[0] + " selection=" + spinner.getControl().getSelection()
 				+ " focus=" + spinner.getControl().getDisplay().getFocusControl()));
+	}
+
+	/*
+	 * Waits until the pointer, moved to the given display point, is over the
+	 * given control. The move is posted as native input, so the window system
+	 * applies it asynchronously; Display.getCursorControl() asks it which
+	 * control is under the pointer now.
+	 */
+	private void awaitPointerOver(Control control, Point screen) {
+		final boolean[] over = new boolean[1];
+		// described on the UI thread: a widget's toString elsewhere is "*Wrong Thread*"
+		final String[] state = new String[1];
+		long deadline = System.currentTimeMillis() + POINTER_TIMEOUT_MILLIS;
+		while (true) {
+			processEvents();
+			syncExec(() -> {
+				Control under = control.getDisplay().getCursorControl();
+				over[0] = under == control;
+				state[0] = "expected=" + screen + " actual=" + control.getDisplay().getCursorLocation()
+						+ " underCursor=" + under + " target=" + control;
+			});
+			if (over[0]) {
+				System.out.println("CDATETIME_NATIVE_POINTER_DIAG " + state[0]);
+				return;
+			}
+			if (System.currentTimeMillis() > deadline) {
+				fail("the pointer is not over the target " + POINTER_TIMEOUT_MILLIS + " ms after it was moved: "
+						+ state[0]);
+			}
+			pause(50);
+		}
 	}
 
 	/*
