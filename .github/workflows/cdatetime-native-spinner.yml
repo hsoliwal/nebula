@@ -5,6 +5,15 @@ on:
   pull_request:
     paths:
       - 'widgets/cdatetime/org.eclipse.nebula.widgets.cdatetime.tests/src/org/eclipse/nebula/widgets/cdatetime/SpinnerTests.java'
+      # Repository inputs of the SWT receiver this workflow builds and binds:
+      # the preparation and retry scripts and the p2 receiver POM; .mvn, which
+      # Maven also reads for that POM (tycho-build at the pinned tycho-version);
+      # and the Nebula parent, which resolves the receiver as
+      # target-platform-platform. #770 moved the receiver pin in
+      # releng/swt-receiver without running this workflow.
+      - 'releng/swt-receiver/**'
+      - '.mvn/**'
+      - 'releng/org.eclipse.nebula.nebula-parent/pom.xml'
       - '.github/workflows/cdatetime-native-spinner.yml'
   workflow_dispatch:
 

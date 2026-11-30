@@ -27,9 +27,11 @@
   upstream's `org.eclipse.*` bundle names, the "Eclipse Nebula" vendor and
   upstream's SCM metadata, so its version numbers can collide with a future
   upstream release that uses the same numbers for different content (#754).
-- **`cdatetime.tests`** still has a failing test,
-  `SpinnerTests.testSpinnerSelection`, and stays skipped in routine CI (see
-  "Test status").
+- **`cdatetime.tests`**: #773 fixed `SpinnerTests.testSpinnerSelection` (a
+  change to the test only), and the module now runs in routine CI. Release
+  verification has not run it since (see "Test status"). The GTK3 behaviour
+  behind the failure, `Spinner.toDisplay` and `Display.map` not starting at the
+  Spinner's top left corner, is left to the SWT owner.
 - **Grid GTK3 contract failures left to the owner** (#760): native-look parity
   on GTK (the Grid's native theme exists for win32 only) and viewport-only tests
   that also run in the original-mode job.
@@ -387,16 +389,28 @@ Set in #754 from a japicmp comparison against the V3.4.0 release jars
   - Run 46269806160, on the branch of #761 (`28e637e3e906`): `cwt.tests` 45/45,
     `compositetable.tests` 90 run, 0 failures, 1 skipped, and `grid.test`
     311/311. `cdatetime.tests` had 2 failures, both in `SpinnerTests`:
-    `testSpinnerFieldNext` (fixed in #761 after that run, not re-run in release
-    verification) and `testSpinnerSelection`, whose first left click produced
-    no native event. The cause of the second is not known; #763 added
-    diagnostics but was merged into another branch, not `master`.
+    `testSpinnerFieldNext` (fixed in #761 after that run) and
+    `testSpinnerSelection`, whose first left click produced no native event
+    (fixed in #773, see below). Neither fix has been re-run in release
+    verification.
   - Run 46269751926, on the branch of #762: `grid.test` 311/0 and
     `xviewer.tests` 38/0. #762 fixed an environmental `grid.test` failure caused
     by SWT GTK's cached window trim.
   - `cwt.tests` and `compositetable.tests` now also run in routine CI; #753
-    removed their `skipTests` setting. `cdatetime.tests` keeps `skipTests` in
-    routine CI.
+    removed their `skipTests` setting. #773 removed it from `cdatetime.tests`
+    too: `Java CI with Maven` run 46400533827 (attempt 2), on #773's last head
+    `9f8df14d1857`, ran 73 `cdatetime.tests` tests with 0 failures.
+- **`SpinnerTests.testSpinnerSelection` on GTK3** (#773, a change to the test
+  only). The test mapped its click point with `Spinner.toDisplay`. On GTK3 that
+  mapping starts at the Spinner's increment button instead of the Spinner's top
+  left corner, so the first click landed outside the shell and reached no SWT
+  control. The test now maps the point through the Spinner's parent and clicks
+  only once SWT reports the Spinner under the pointer. The GTK3
+  `Spinner.toDisplay` and `Display.map` behaviour itself is unchanged and is
+  left to the SWT owner.
+- **`Original CDateTime native Spinner stepper acceptance`** builds SWT at
+  `5b210df8be08` again (#773), the commit that the shared receiver script
+  expects. #770 had moved that script's pin without updating this workflow.
 - **`Cross-repo SWT DOOP sparse storage Java 21`** (#764) compiles SWT's
   `VirtualItemStorage` at a pinned SWT commit and runs its 7 JUnit 5 tests. In
   `master` run 46290357444 all 7 tests passed, but the report check failed

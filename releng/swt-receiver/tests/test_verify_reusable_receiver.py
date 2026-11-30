@@ -35,6 +35,34 @@ PLATFORMS = (
     "gtk.linux.ppc64le", "gtk.linux.riscv64", "win32.win32.aarch64",
     "win32.win32.x86_64",
 )
+# Every workflow that runs one of these preparation scripts must check out the SWT
+# commit they pin: #770 moved the pin while cdatetime-native-spinner.yml kept the
+# old commit. Workflows are discovered by scanning, so a new one cannot be missed;
+# the scan must still find the four that used the scripts when this check was added.
+RECEIVER_SCRIPTS = ("prepare_eclipse_platform_parent.py", "prepare_swt_receiver.py")
+KNOWN_RECEIVER_WORKFLOWS = {"maven.yaml", "codeql.yml", "terminal-vnc-contracts.yml",
+                            "cdatetime-native-spinner.yml"}
+
+
+def string_constants(path: Path) -> dict:
+    """Module-level string constants of a script, read without executing it."""
+    tree = ast.parse(path.read_text())
+    return {target.id: node.value.value
+            for node in tree.body if isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+            for target in node.targets if isinstance(target, ast.Name)}
+
+
+def receiver_workflows() -> dict:
+    """Workflows that run a receiver preparation script outside a comment."""
+    found = {}
+    for path in sorted((HERE.parents[1] / ".github/workflows").glob("*.y*ml")):
+        workflow = path.read_text()
+        commands = "\n".join(line for line in workflow.splitlines()
+                             if not line.lstrip().startswith("#"))
+        if any(script in commands for script in RECEIVER_SCRIPTS):
+            found[path.name] = workflow
+    return found
 
 
 def build_fixture(root: Path, *, pin=EXPECTED_PIN, gc_source=EXPECTED_GC,
@@ -238,7 +266,80 @@ class ReusableReceiverTest(unittest.TestCase):
         self.assertIn('-pl "$swt_fragments" -am package', workflow)
         self.assertIn("python3 releng/swt-receiver/prepare_eclipse_platform_parent.py", workflow)
 
-    HOST_STEP = "      - name: Run original SWT AllTests on the source-built GTK3 host\n"
+    SWT_CHECKOUT = re.compile(r"(?m)^( +)repository: hsoliwal/eclipse\.platform\.swt\n\1ref: (\S+)$")
+    PARENT_CHECKOUT = re.compile(
+        r"(?m)^( +)repository: eclipse-platform/eclipse\.platform\.releng\.aggregator\n\1ref: (\S+)$")
+
+    def assert_workflow_binds_the_pinned_receiver(self, workflow, parent_commit):
+        # Comments are not commands: every check reads the workflow without them.
+        commands = "\n".join(line for line in workflow.splitlines() if not line.lstrip().startswith("#"))
+        # Every SWT receiver checkout states its ref on the next line, and that ref is
+        # the pin; a checkout written any other way is counted but not matched.
+        refs = [match.group(2) for match in self.SWT_CHECKOUT.finditer(commands)]
+        self.assertTrue(refs)
+        self.assertEqual(len(refs), commands.count("repository: hsoliwal/eclipse.platform.swt"))
+        self.assertEqual(set(refs), {EXPECTED_PIN})
+        # The checked-out HEAD, where a workflow tests it, is the same pin.
+        heads = re.findall(r'git -C \.m3-swt rev-parse HEAD\)" = "([^"]*)"', commands)
+        self.assertLessEqual(set(heads), {EXPECTED_PIN})
+        if "prepare_eclipse_platform_parent.py" in commands:
+            parents = [match.group(2) for match in self.PARENT_CHECKOUT.finditer(commands)]
+            self.assertTrue(parents)
+            self.assertEqual(
+                len(parents), commands.count("repository: eclipse-platform/eclipse.platform.releng.aggregator"))
+            self.assertEqual(set(parents), {parent_commit})
+        if "prepare_swt_receiver.py" in commands:
+            # The preparer binds all nine jars, so every platform fragment is built.
+            fragment_lines = [line for line in commands.splitlines() if "swt_fragments='" in line]
+            self.assertTrue(fragment_lines)
+            for line in fragment_lines:
+                self.assertEqual(set(line.split("'", 2)[1].split(",")),
+                                 {":org.eclipse.swt." + platform for platform in
+                                  (*PLATFORMS, "gtk.linux.x86_64")})
+            self.assertIn('-pl "$swt_fragments" -am package', commands)
+        # A cached receiver is keyed by the pin it was built from.
+        keys = re.findall(r"(?m)^\s*key: (nebula-swt\S*)$", commands)
+        self.assertLessEqual(set(keys), {EXPECTED_CACHE})
+        self.assertNotIn(OLD_PIN, workflow)
+
+    def test_every_receiver_workflow_checks_out_the_preparer_pin(self):
+        parent = string_constants(HERE / "prepare_eclipse_platform_parent.py")
+        self.assertEqual(parent["SWT_COMMIT"], EXPECTED_PIN)
+        self.assertEqual(string_constants(HERE / "prepare_swt_receiver.py")["PIN"], EXPECTED_PIN)
+        workflows = receiver_workflows()
+        self.assertLessEqual(KNOWN_RECEIVER_WORKFLOWS, set(workflows))
+        for name, workflow in workflows.items():
+            with self.subTest(workflow=name):
+                self.assert_workflow_binds_the_pinned_receiver(workflow, parent["AGGREGATOR_COMMIT"])
+
+    def test_receiver_workflow_check_rejects_stale_pins(self):
+        parent_commit = string_constants(HERE / "prepare_eclipse_platform_parent.py")["AGGREGATOR_COMMIT"]
+        workflow = (HERE.parents[1] / ".github/workflows/cdatetime-native-spinner.yml").read_text()
+        superseded = "25e637e40c5243f5210586007a74206d8dce7953"
+        checkout = ("        repository: hsoliwal/eclipse.platform.swt\n"
+                    "        ref: " + EXPECTED_PIN + "\n")
+        head = 'rev-parse HEAD)" = "' + EXPECTED_PIN + '"'
+        fragment = ",:org.eclipse.swt.win32.win32.aarch64"
+        self.assertEqual((workflow.count(checkout), workflow.count(head), workflow.count(fragment)), (1, 1, 1))
+        self.assertEqual(workflow.count("        ref: " + parent_commit + "\n"), 1)
+        variants = {
+            "stale checkout ref": workflow.replace(checkout, checkout.replace(EXPECTED_PIN, superseded)),
+            "stale ref before its repository": workflow.replace(
+                checkout, "        ref: " + superseded + "\n"
+                "        repository: hsoliwal/eclipse.platform.swt\n"),
+            "stale HEAD check": workflow.replace(head, head.replace(EXPECTED_PIN, superseded)),
+            "stale Eclipse parent ref": workflow.replace(
+                "        ref: " + parent_commit + "\n", "        ref: " + superseded + "\n"),
+            "missing platform fragment": workflow.replace(fragment, ""),
+        }
+        self.assert_workflow_binds_the_pinned_receiver(workflow, parent_commit)
+        for name, variant in variants.items():
+            with self.subTest(variant=name):
+                self.assertNotEqual(variant, workflow)
+                with self.assertRaises(AssertionError):
+                    self.assert_workflow_binds_the_pinned_receiver(variant, parent_commit)
+
+    HOST_STEP ="      - name: Run original SWT AllTests on the source-built GTK3 host\n"
     GUARD = 'python3 releng/swt-receiver/verify_test_classpath.py "$cp_file" "$M3_SWT_NATIVE_DIR"'
 
     def assert_host_test_step(self, workflow):
