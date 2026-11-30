@@ -115,6 +115,7 @@ public class SpinnerTests extends AbstractVTestCase {
 
 	private void clickNativeStepper(VNative<Spinner> spinner, boolean increase) {
 		final Point[] screen = new Point[1];
+		final Point[] viaParent = new Point[1];
 		syncExec(() -> {
 			Spinner control = spinner.getControl();
 			Point center = nativeStepperCenter(control.getBounds(),
@@ -126,7 +127,28 @@ public class SpinnerTests extends AbstractVTestCase {
 					+ " client=" + control.getClientArea() + " center=" + center
 					+ " screen=" + screen[0] + " selection=" + control.getSelection()
 					+ " focus=" + control.getDisplay().getFocusControl());
+			// TEMPORARY DIAGNOSTIC: compare the Spinner's own toDisplay origin
+			// with the origin mapped through its parent composite.
+			Rectangle bounds = control.getBounds();
+			viaParent[0] = control.getParent().toDisplay(bounds.x + center.x, bounds.y + center.y);
+			System.out.println("CDATETIME_MAP_DIAG spinnerToDisplay00=" + control.toDisplay(0, 0)
+					+ " parentToDisplayOfBounds=" + control.getParent().toDisplay(bounds.x, bounds.y)
+					+ " displayMap00=" + control.getDisplay().map(control, null, 0, 0)
+					+ " parent=" + control.getParent() + " parentBounds=" + control.getParent().getBounds()
+					+ " shellBounds=" + control.getShell().getBounds()
+					+ " shellClient=" + control.getShell().getClientArea()
+					+ " shellClientToDisplay=" + control.getShell().toDisplay(0, 0)
+					+ " viaSpinner=" + screen[0] + " viaParent=" + viaParent[0]);
 		});
+		// TEMPORARY DIAGNOSTIC: which control is under each candidate point
+		moveTo(viaParent[0].x, viaParent[0].y);
+		syncExec(() -> System.out.println("CDATETIME_HIT_DIAG point=viaParent screen=" + viaParent[0]
+				+ " cursor=" + spinner.getControl().getDisplay().getCursorLocation()
+				+ " cursorControl=" + spinner.getControl().getDisplay().getCursorControl()));
+		moveTo(screen[0].x, screen[0].y);
+		syncExec(() -> System.out.println("CDATETIME_HIT_DIAG point=viaSpinner screen=" + screen[0]
+				+ " cursor=" + spinner.getControl().getDisplay().getCursorLocation()
+				+ " cursorControl=" + spinner.getControl().getDisplay().getCursorControl()));
 		final int[] nativeSelections = {0};
 		final Listener probe = event -> {
 			nativeSelections[0]++;
