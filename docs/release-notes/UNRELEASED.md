@@ -4,8 +4,8 @@
 > release name, the update site or a date. Bundle and feature versions are set
 > in #754 (see "Versions").
 >
-> - Checked against `master` at `ee5cc892e701` (2026-11-30).
-> - Covers the pull requests merged into `master` from #653 to #767
+> - Checked against `master` at `0c3da6e2bbab` (merge of #768, 2026-11-30).
+> - Covers the pull requests merged into `master` from #653 to #768
 >   (2026-11-24 to 2026-11-30) that change shipped widget code, and the version
 >   changes of #754. Pull requests that change only tests, CI or documentation
 >   are not listed. The DrawnBrowser changes (#655, which carries #659 and
@@ -95,8 +95,8 @@ initialised:
   yourself.
 - Most Grid and Gallery fixes for defects inherited from upstream apply only in
   viewport mode (`GridViewport.UPSTREAM_FIXES`); original mode keeps the stock
-  behaviour. These apply in both modes: #698, #759, and #760's GTK re-measure
-  and sticky-row push-away.
+  behaviour. These apply in both modes: #698, #759, #768, and #760's GTK
+  re-measure and sticky-row push-away.
 
 **XViewer does not read this switch.** When its tree was created with
 `SWT.VIRTUAL` and its content provider is a plain `ITreeContentProvider`,
@@ -187,7 +187,7 @@ mode.
   Grid's own getters (`getTopIndex`, `getBottomIndex` and the queries built on
   them) stay exact.
 
-### Repaint and disposal fixes
+### Repaint, disposal and accessibility fixes
 
 - `setColumnOrder(int[])` now repaints the moved columns (#741). The window used
   to keep showing the old order until another paint. This defect is inherited
@@ -201,6 +201,10 @@ mode.
 - Sticky ancestor rows, a feature of this fork, are now pushed away at the end
   of their subtree in original mode too, with the work bounded by the rows on
   screen (#760).
+- Accessibility, in both modes (#768): when the Grid has no columns (before the
+  first column is added, after the last one is disposed, or in an `SWT.VIRTUAL`
+  Grid), asking for a row's accessible location no longer fails on the empty
+  column list.
 
 ### Paint allocations (#759, both modes)
 
@@ -369,7 +373,8 @@ Set in #754 from a japicmp comparison against the V3.4.0 release jars
 - **`Java CI with Maven`** (jobs "Java 21 compile" and
   "remote-browser-cpu-junit"): green on run 46334985819 (2026-11-30). That run
   tested the merge ref of #767: `master` at `7e710bd91f0c` plus #767's change to
-  one workflow file, which are the two parents of the current `master` head.
+  one workflow file, which are the two parents of `ee5cc892e701` (the merge of
+  #767). #768 was merged after that run.
   The workflow runs on pull requests, not on pushes to `master`. `CodeQL` and
   `Cross-repo SWT DOOP sparse storage Java 21` are green on the `master` push
   after #767 (runs 46335723023 and 46335722855).
@@ -403,7 +408,8 @@ Set in #754 from a japicmp comparison against the V3.4.0 release jars
     `GridScrollAnchor_Test` (7) and `GridGCProxyDeviceRegion_Test`, which are
     viewport-only, in the original-mode job.
   - Later runs of this workflow are not summarised here.
-- Several of the pull requests listed above (for example #661, #703 and #759)
+- Several of the pull requests listed above (for example #661, #703, #759 and
+  #768)
   say in their descriptions that some native or full-reactor tests had not run
   when the description was written. The CI state of `master` is the one given
   in this section.
