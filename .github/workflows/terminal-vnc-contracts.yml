@@ -45,11 +45,27 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      # Source recipe lives in a private repository. The job's GITHUB_TOKEN is
+      # scoped to Nebula and cannot check out com.synexia. Supply an explicit,
+      # read-only Contents credential; never bypass the recipe on absence.
+      # SYNEXIA_RECIPE_READ_TOKEN: repo Actions secret; fine-grained Contents:read
+      # for hsoliwal/com.synexia. Do not enable persist-credentials.
+      - name: Require private Synexia recipe read credential
+        shell: bash
+        env:
+          SYNEXIA_RECIPE_READ_TOKEN: ${{ secrets.SYNEXIA_RECIPE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SYNEXIA_RECIPE_READ_TOKEN" ]]; then
+            echo "::error::Missing SYNEXIA_RECIPE_READ_TOKEN: configure read-only Contents access to hsoliwal/com.synexia."
+            exit 1
+          fi
       - name: Checkout exact source-sealed Synexia work order
         uses: actions/checkout@v4
         with:
           repository: hsoliwal/com.synexia
-          ref: agent/nebula-native-pinned-header-20261130
+          ref: 1400d534ac1ccfa5025156d09fbcbbc6d625c5d3
+          token: ${{ secrets.SYNEXIA_RECIPE_READ_TOKEN }}
           path: .m3-verified-recipe
           sparse-checkout: synexia-openrewrite-recipes
           sparse-checkout-cone-mode: true
