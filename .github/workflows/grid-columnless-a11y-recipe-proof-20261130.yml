@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: 2
       - name: Checkout exact canonical Synexia recipe PR head without credentials
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -45,7 +45,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 'ee5cc892e70107701cc193cffb61d67102a5f0c1'
+          test "$(git rev-parse HEAD^)" = 'ee5cc892e70107701cc193cffb61d67102a5f0c1'
           test "$(git -C synexia rev-parse HEAD)" = '014f4017ccc801a92a2266f37cea23afcbfc325e'
           test "$(git hash-object widgets/grid/org.eclipse.nebula.widgets.grid/src/org/eclipse/nebula/widgets/grid/Grid.java)" = '20ed61d605b2fbaab8c22ee80e07655968bb857d'
           test "$(git hash-object widgets/grid/org.eclipse.nebula.widgets.grid.test/src/org/eclipse/nebula/widgets/grid/GridPinnedRows_Test.java)" = '56d0e794559b31f6f449f9a663ac9d3b9b3d07c7'
