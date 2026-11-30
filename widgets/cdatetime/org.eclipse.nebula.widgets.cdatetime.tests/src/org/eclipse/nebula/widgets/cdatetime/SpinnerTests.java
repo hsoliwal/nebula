@@ -173,23 +173,25 @@ public class SpinnerTests extends AbstractVTestCase {
 	 * control is under the pointer now.
 	 */
 	private void awaitPointerOver(Control control, Point screen) {
-		final Control[] under = new Control[1];
-		final Point[] cursor = new Point[1];
+		final boolean[] over = new boolean[1];
+		// described on the UI thread: a widget's toString elsewhere is "*Wrong Thread*"
+		final String[] state = new String[1];
 		long deadline = System.currentTimeMillis() + POINTER_TIMEOUT_MILLIS;
 		while (true) {
 			processEvents();
 			syncExec(() -> {
-				under[0] = control.getDisplay().getCursorControl();
-				cursor[0] = control.getDisplay().getCursorLocation();
+				Control under = control.getDisplay().getCursorControl();
+				over[0] = under == control;
+				state[0] = "expected=" + screen + " actual=" + control.getDisplay().getCursorLocation()
+						+ " underCursor=" + under + " target=" + control;
 			});
-			if (under[0] == control) {
-				System.out.println("CDATETIME_NATIVE_POINTER_DIAG expected=" + screen + " actual=" + cursor[0]
-						+ " underCursor=" + under[0]);
+			if (over[0]) {
+				System.out.println("CDATETIME_NATIVE_POINTER_DIAG " + state[0]);
 				return;
 			}
 			if (System.currentTimeMillis() > deadline) {
-				fail("the pointer at " + cursor[0] + " is over " + under[0] + ", not over " + control
-						+ ", " + POINTER_TIMEOUT_MILLIS + " ms after it was moved to " + screen);
+				fail("the pointer is not over the target " + POINTER_TIMEOUT_MILLIS + " ms after it was moved: "
+						+ state[0]);
 			}
 			pause(50);
 		}
