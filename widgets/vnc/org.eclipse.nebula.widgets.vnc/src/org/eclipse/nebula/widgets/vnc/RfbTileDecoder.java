@@ -70,10 +70,12 @@ final class RfbTileDecoder implements AutoCloseable {
         }
         byte[] tiles = raw.toByteArray();
         DataInputStream uncompressed = new DataInputStream(new ByteArrayInputStream(tiles));
-        decodeTiles(uncompressed, framebuffer, stride, x, y, w, h, 64, false);
+        int[] patch = new int[w * h];
+        decodeTiles(uncompressed, patch, w, 0, 0, w, h, 64, false);
         if (uncompressed.available() != 0) {
             throw new IOException("Extra decompressed ZRLE bytes: " + uncompressed.available());
         }
+        commitRectangle(framebuffer, stride, x, y, w, h, patch);
     }
 
     /** Decode a rectangle with RFB encoding 15 (TRLE). */
@@ -81,7 +83,9 @@ final class RfbTileDecoder implements AutoCloseable {
             int x, int y, int w, int h) throws IOException {
         ensureOpen();
         validateFrame(framebuffer, stride, x, y, w, h);
-        decodeTiles(wire, framebuffer, stride, x, y, w, h, 16, true);
+        int[] patch = new int[w * h];
+        decodeTiles(wire, patch, w, 0, 0, w, h, 16, true);
+        commitRectangle(framebuffer, stride, x, y, w, h, patch);
     }
 
     /** Decode a rectangle with RFB encoding 2 (RRE). */
@@ -93,7 +97,8 @@ final class RfbTileDecoder implements AutoCloseable {
         if (number > MAX_PIXELS) {
             throw new IOException("Excessive RRE subrectangles: " + number);
         }
-        fill(framebuffer, stride, x, y, w, h, readPixel(wire));
+        int[] patch = new int[w * h];
+        fill(patch, w, 0, 0, w, h, readPixel(wire));
         for (long i = 0; i < number; i++) {
             int pixel = readPixel(wire);
             int sx = wire.readUnsignedShort();
@@ -103,8 +108,9 @@ final class RfbTileDecoder implements AutoCloseable {
             if (sw == 0 || sh == 0 || (long) sx + sw > w || (long) sy + sh > h) {
                 throw new IOException("RRE subrectangle extends outside parent rectangle");
             }
-            fill(framebuffer, stride, x + sx, y + sy, sw, sh, pixel);
+            fill(patch, w, sx, sy, sw, sh, pixel);
         }
+        commitRectangle(framebuffer, stride, x, y, w, h, patch);
     }
 
     private void inflateAll(ByteArrayOutputStream output, long expandedLimit) throws IOException {
@@ -267,6 +273,14 @@ final class RfbTileDecoder implements AutoCloseable {
         int rgb = readCompactPixel(input);
         input.readUnsignedByte(); // requested 32-bit PIXEL has a fourth byte
         return rgb;
+    }
+
+    /** Complete the decoded rectangle as one transaction, never mid-packet. */
+    private static void commitRectangle(int[] pixels, int stride, int x, int y,
+            int w, int h, int[] patch) {
+        for (int row = 0; row < h; row++) {
+            System.arraycopy(patch, row * w, pixels, (y + row) * stride + x, w);
+        }
     }
 
     private static void fill(int[] pixels, int stride, int x, int y,

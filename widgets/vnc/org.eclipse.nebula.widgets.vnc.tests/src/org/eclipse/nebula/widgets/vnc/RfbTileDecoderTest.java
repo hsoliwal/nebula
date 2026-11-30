@@ -148,6 +148,51 @@ public class RfbTileDecoderTest {
         }
     }
 
+    @Test public void rreLateInvalidSubrectangleDoesNotChangeAnyPixels() throws Exception {
+        int[] frame = {0x123456, 0xabcdef};
+        int[] original = frame.clone();
+        byte[] stream = bytes(out -> {
+            out.writeInt(1);
+            pixel(out, 0x445566);
+            pixel(out, 0x102030);
+            out.writeShort(1); out.writeShort(0);
+            out.writeShort(2); out.writeShort(1);
+        });
+        try (RfbTileDecoder decoder = new RfbTileDecoder()) {
+            assertThrows(IOException.class, () -> decoder.decodeRre(in(stream), frame, 2, 0, 0, 2, 1));
+        }
+        assertArrayEquals(original, frame);
+    }
+
+    @Test public void trleTruncatedSecondPixelDoesNotChangeAnyPixels() throws Exception {
+        int[] frame = {0x123456, 0xabcdef};
+        int[] original = frame.clone();
+        byte[] stream = bytes(out -> {
+            out.writeByte(0);
+            compact(out, 0x445566);
+            out.writeByte(0x11);
+        });
+        try (RfbTileDecoder decoder = new RfbTileDecoder()) {
+            assertThrows(IOException.class, () -> decoder.decodeTrle(in(stream), frame, 2, 0, 0, 2, 1));
+        }
+        assertArrayEquals(original, frame);
+    }
+
+    @Test public void zrleTrailingDecompressedBytesDoNotChangeAnyPixels() throws Exception {
+        int[] frame = {0x123456};
+        int[] original = frame.clone();
+        byte[] tile = bytes(out -> {
+            out.writeByte(1);
+            compact(out, 0x445566);
+            out.writeByte(0x7b);
+        });
+        byte[] wire = envelope(deflate(tile));
+        try (RfbTileDecoder decoder = new RfbTileDecoder()) {
+            assertThrows(IOException.class, () -> decoder.decodeZrle(in(wire), frame, 1, 0, 0, 1, 1));
+        }
+        assertArrayEquals(original, frame);
+    }
+
     private interface Write { void accept(DataOutputStream out) throws IOException; }
     private static byte[] bytes(Write writer) throws IOException {
         ByteArrayOutputStream b = new ByteArrayOutputStream();
