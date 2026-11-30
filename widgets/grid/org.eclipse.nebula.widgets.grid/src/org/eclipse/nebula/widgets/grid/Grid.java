@@ -13890,6 +13890,16 @@ public class Grid extends Canvas {
 	}
 
 	/**
+	 * Return the original Grid row origin for a native accessibility item.
+	 * Logical rows remain valid even when the widget has no columns, both
+	 * before a column is added and after its last column is disposed.
+	 * Preserve the original first-column coordinate when one is present.
+	 */
+	Point accessibleItemOrigin(final GridItem item) {
+		return getOrigin(columns.isEmpty() ? null : columns.get(0), item);
+	}
+
+	/**
 	 * Initialize accessibility.
 	 */
 	private void initAccessible() {
@@ -14033,7 +14043,7 @@ public class Grid extends Canvas {
 					// location of items
 					final GridItem item = getItem(childID);
 					if (item != null) {
-						final Point p = getOrigin(columns.get(0), item);
+						final Point p = accessibleItemOrigin(item);
 						location.y = p.y;
 						location.height = item.getHeight();
 					}
