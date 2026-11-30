@@ -382,6 +382,38 @@ public class GridPinnedRows_Test {
 		}
 	}
 
+
+	@Test
+	public void accessibilityRowLocationWithNoColumnsAndAfterColumnDisposal() {
+		final Grid grid = new Grid(shell, SWT.V_SCROLL | SWT.H_SCROLL);
+		grid.setBounds(0, 30, 460, 360);
+		final GridItem first = new GridItem(grid, SWT.NONE);
+		final GridItem second = new GridItem(grid, SWT.NONE);
+		assertEquals("a Grid can own rows before any GridColumn", 0, grid.getColumnCount());
+		assertEquals(grid.getOrigin(null, first), grid.accessibleItemOrigin(first));
+		assertEquals(grid.getOrigin(null, second), grid.accessibleItemOrigin(second));
+		assertEquals(0, grid.accessibleRowOf(first));
+		assertEquals(1, grid.accessibleRowOf(second));
+		final GridColumn column = new GridColumn(grid, SWT.NONE);
+		column.setWidth(210);
+		assertEquals("nonempty-column coordinate projection must not change",
+				grid.getOrigin(column, second), grid.accessibleItemOrigin(second));
+		column.dispose();
+		assertEquals("last-column disposal makes Grid columnless again", 0, grid.getColumnCount());
+		assertEquals(grid.getOrigin(null, second), grid.accessibleItemOrigin(second));
+	}
+
+	@Test
+	public void accessibilityVirtualRowLocationWithoutColumnsKeepsRowIdentity() {
+		final Grid grid = new Grid(shell, SWT.VIRTUAL | SWT.V_SCROLL);
+		grid.setBounds(0, 30, 460, 360);
+		grid.setItemCount(25);
+		final GridItem item = grid.getItem(17);
+		assertEquals(0, grid.getColumnCount());
+		assertEquals(17, grid.accessibleRowOf(item));
+		assertEquals(grid.getOrigin(null, item), grid.accessibleItemOrigin(item));
+	}
+
 	@Test
 	public void accessibilityHitIndexIsBoundedForMillionVirtualRows() {
 		final Grid grid = new Grid(shell, SWT.VIRTUAL | SWT.V_SCROLL | SWT.H_SCROLL);
