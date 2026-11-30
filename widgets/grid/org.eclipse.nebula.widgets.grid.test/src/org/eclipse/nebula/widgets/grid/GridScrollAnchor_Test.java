@@ -9,8 +9,11 @@ package org.eclipse.nebula.widgets.grid;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 
 import org.eclipse.nebula.widgets.grid.internal.IScrollBarProxy;
@@ -43,6 +46,7 @@ public class GridScrollAnchor_Test {
     /** A collapse must settle a stale native rank before either query caches it. */
     @Test
     public void collapsedEagerAndSparseRowsStayQueryableBeforePaint() {
+        requireViewport();
         for (boolean sparse : new boolean[] {false, true}) {
             Fixture fixture = fixture(100, sparse);
             Grid grid = fixture.grid;
@@ -66,6 +70,7 @@ public class GridScrollAnchor_Test {
     /** Frozen queries retain valid logical anchors and perform no scrollbar work. */
     @Test
     public void frozenQueryCacheIsReplacedWhenTheScrollbarsSettle() {
+        requireViewport();
         Fixture fixture = fixture(100, true);
         Grid grid = fixture.grid;
         grid.setTopIndex(80);
@@ -93,6 +98,7 @@ public class GridScrollAnchor_Test {
     /** A deferred anchor at a cold last child uses indexed geometry without creating an item. */
     @Test
     public void frozenOutOfDomainAnchorDoesNotMaterializeItsColdEndpoint() {
+        requireViewport();
         Fixture fixture = fixture(100, true);
         Grid grid = fixture.grid;
         GridItem tail = grid.getRootItem(1);
@@ -122,6 +128,7 @@ public class GridScrollAnchor_Test {
      */
     @Test
     public void reentrantScrollbarSetterQueriesNeverStartAnotherSettlement() throws ReflectiveOperationException {
+        requireViewport();
         Fixture fixture = fixture(100, true);
         Grid grid = fixture.grid;
         grid.setTopIndex(80);
@@ -161,6 +168,7 @@ public class GridScrollAnchor_Test {
     /** A failed external scrollbar snapshot must leave the next query able to settle. */
     @Test
     public void failedScrollbarSnapshotDoesNotLatchTheReentrancyGuard() {
+        requireViewport();
         Grid grid = new Grid(shell, SWT.VIRTUAL);
         grid.setBounds(0, 0, 300, 220);
         new GridColumn(grid, SWT.NONE).setWidth(200);
@@ -189,6 +197,7 @@ public class GridScrollAnchor_Test {
     /** A pending million-child collapse must answer geometry without visiting cold items. */
     @Test
     public void collapsedMillionChildrenDoNotMaterializeDuringQueries() {
+        requireViewport();
         Fixture fixture = fixture(1_000_000, true);
         Grid grid = fixture.grid;
         grid.setTopIndex(990_000);
@@ -205,22 +214,58 @@ public class GridScrollAnchor_Test {
     /**
      * An explicit hidden or out-of-range range endpoint remains an invalid argument.
      *
-     * @throws ReflectiveOperationException if the existing viewport cannot be observed
+     * @throws ReflectiveOperationException if the existing range owner cannot be observed
      */
     @Test
     public void explicitInvalidRangeArgumentsKeepTheirFailureContract() throws ReflectiveOperationException {
         Fixture fixture = fixture(100, true);
         Grid grid = fixture.grid;
         fixture.parent.setExpanded(false);
+
+        // The caller-visible Grid owner exists in both original and viewport modes.
+        Method byHeight = Grid.class.getDeclaredMethod("getRowRange",
+                int.class, int.class, boolean.class, boolean.class);
+        Method byEndpoints = Grid.class.getDeclaredMethod("getRowRange", int.class, int.class);
+        byHeight.setAccessible(true);
+        byEndpoints.setAccessible(true);
+        assertThrows(IllegalArgumentException.class,
+                () -> invokeExistingRange(grid, byHeight, 1, 200, false, false));
+        assertThrows(IllegalArgumentException.class,
+                () -> invokeExistingRange(grid, byHeight, -2, 200, false, false));
+        assertThrows(IllegalArgumentException.class,
+                () -> invokeExistingRange(grid, byHeight, 102, 200, false, false));
+        assertThrows(IllegalArgumentException.class,
+                () -> invokeExistingRange(grid, byEndpoints, 1, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> invokeExistingRange(grid, byEndpoints, 0, 100));
+        assertThrows(IllegalArgumentException.class,
+                () -> invokeExistingRange(grid, byEndpoints, 101, 0));
+
+        // The direct mediator contract is additionally tested when that owner exists.
         Field field = Grid.class.getDeclaredField("viewport");
         field.setAccessible(true);
         GridViewport viewport = (GridViewport) field.get(grid);
-        assertThrows(IllegalArgumentException.class, () -> viewport.rowRange(1, 200, false, false));
-        assertThrows(IllegalArgumentException.class, () -> viewport.rowRange(-2, 200, false, false));
-        assertThrows(IllegalArgumentException.class, () -> viewport.rowRange(102, 200, false, false));
-        assertThrows(IllegalArgumentException.class, () -> viewport.rowRange(1, 1));
-        assertThrows(IllegalArgumentException.class, () -> viewport.rowRange(0, 100));
-        assertThrows(IllegalArgumentException.class, () -> viewport.rowRange(101, 0));
+        if (GridViewport.ENABLED) {
+            assertTrue("viewport mode owns a range mediator", viewport != null);
+            assertThrows(IllegalArgumentException.class, () -> viewport.rowRange(1, 200, false, false));
+            assertThrows(IllegalArgumentException.class, () -> viewport.rowRange(-2, 200, false, false));
+            assertThrows(IllegalArgumentException.class, () -> viewport.rowRange(102, 200, false, false));
+            assertThrows(IllegalArgumentException.class, () -> viewport.rowRange(1, 1));
+            assertThrows(IllegalArgumentException.class, () -> viewport.rowRange(0, 100));
+            assertThrows(IllegalArgumentException.class, () -> viewport.rowRange(101, 0));
+        } else {
+            assertTrue("original mode intentionally has no viewport mediator", viewport == null);
+        }
+    }
+
+    /** Reflection must retain the original owner's exception type and message. */
+    private static void invokeExistingRange(final Grid grid, final Method owner, final Object... args)
+            throws Throwable {
+        try {
+            owner.invoke(grid, args);
+        } catch (InvocationTargetException failure) {
+            throw failure.getCause();
+        }
     }
 
     /** Empty nonvirtual Grids keep the existing zero bounds and do not request data. */
@@ -237,6 +282,12 @@ public class GridScrollAnchor_Test {
         assertEquals(0, grid.getTopIndex());
         assertEquals(0, grid.getBottomIndex());
         assertEquals(0, requests[0]);
+    }
+
+    /** Pending scroll-anchor settlement exists only in the viewport mode. */
+    private static void requireViewport() {
+        assumeTrue("pending scroll-anchor settlement is a viewport-mode contract "
+                + "(Grid.settleScrollbarsForRowQuery needs the GridViewport)", GridViewport.ENABLED);
     }
 
     private Fixture fixture(int count, boolean sparse) {
