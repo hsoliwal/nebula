@@ -28,7 +28,124 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  source-recipe:
+    if: >-
+      github.repository == 'hsoliwal/nebula' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Checkout exact source-sealed Synexia work order
+        uses: actions/checkout@v4
+        with:
+          repository: hsoliwal/com.synexia
+          ref: agent/nebula-native-pinned-header-20261130
+          path: .m3-verified-recipe
+          sparse-checkout: synexia-openrewrite-recipes
+          sparse-checkout-cone-mode: true
+          persist-credentials: false
+          lfs: false
+      - name: Verify all original Nebula files and recipe source hashes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          from hashlib import sha256
+          crate='nebula-native-pinned-header-20261130'
+          root=Path('.m3-verified-recipe/synexia-openrewrite-recipes/src/main/resources/com/synexia/rewrite')
+          total=0
+          for family in ('hash-pinned-text','hash-pinned-java'):
+              path=root/family/crate
+              lines=(path/'manifest.tsv').read_text(encoding='utf-8').splitlines()
+              rows=[l.split('\t') for l in lines if l and not l.startswith('#')]
+              assert len(rows)==(1 if family=='hash-pinned-text' else 2), (family,len(rows))
+              for target,before,after,template in rows:
+                  original=path/'pre'/template
+                  proposed=path/template
+                  receiver=Path(target)
+                  digest=lambda data: sha256(data).hexdigest()
+                  assert digest(original.read_bytes())==before, ('old original',target)
+                  assert digest(proposed.read_bytes())==after, ('recipe postimage',target)
+                  assert digest(receiver.read_bytes())==after, ('product differs from canonical recipe',target)
+                  total+=1
+          assert (Path('.m3-verified-recipe/synexia-openrewrite-recipes/src/main/resources/META-INF/rewrite')/f'{crate}.yml').exists(), 'canonical recipe YAML missing'
+          print('M3_NEBULA_PINNED_HEADER_SOURCE_CONVERGENCE_PASS',total)
+          PY
+      - name: Install pinned Maven 3.9.11 for OpenRewrite verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=3.9.11
+          archive="$RUNNER_TEMP/apache-maven-$version-bin.tar.gz"
+          expected=bcfe4fe305c962ace56ac7b5fc7a08b87d5abd8b7e89027ab251069faebee516b0ded8961445d6d91ec1985dfe30f8153268843c89aa392733d1a3ec956c9978
+          success=0
+          for url in "https://archive.apache.org/dist/maven/maven-3/$version/binaries/apache-maven-$version-bin.tar.gz" \
+                     "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/$version/apache-maven-$version-bin.tar.gz"; do
+            if curl --fail --location --silent --show-error --retry 5 --retry-delay 5 \
+                --retry-all-errors --connect-timeout 20 --max-time 160 "$url" --output "$archive" \
+                && printf '%s  %s\n' "$expected" "$archive" | sha512sum --check --status; then
+              success=1
+              break
+            fi
+            rm -f "$archive"
+          done
+          test "$success" = 1 || { echo "Pinned Maven archive unavailable" >&2; exit 1; }
+          mkdir -p "$RUNNER_TEMP/maven-pinned"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/maven-pinned"
+          echo "$RUNNER_TEMP/maven-pinned/apache-maven-$version/bin" >> "$GITHUB_PATH"
+      - name: Execute canonical Java21 OpenRewrite both-order replay and drift refusal
+        shell: bash
+        run: |
+          set -euo pipefail
+          export M3_HTTP503_ATTEMPTS=3 M3_HTTP503_RETRY_DELAY_SECONDS=12
+          bash releng/swt-receiver/retry-transient-maven-503.sh \
+            mvn -B -ntp -f .m3-verified-recipe/synexia-openrewrite-recipes/task-crates/nebula-native-pinned-header-20261130/pom.xml clean test
+      - name: Require four executed Maven recipe tests with no failures or skips
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          root=Path('.m3-verified-recipe/synexia-openrewrite-recipes/task-crates/nebula-native-pinned-header-20261130/target')
+          reports=list(root.rglob('TEST-*.xml'))
+          assert reports, 'source recipe JUnit XML missing'
+          counts=dict(tests=0,failures=0,errors=0,skipped=0)
+          names=set()
+          for report in reports:
+              xml=ET.parse(report).getroot()
+              suites=list(xml.findall('testsuite')) if xml.tag=='testsuites' else [xml]
+              for suite in suites:
+                  for key in counts: counts[key]+=int(suite.attrib.get(key,0))
+                  for case in suite.iter('testcase'): names.add(case.attrib.get('name',''))
+          expected={'textNativeTestGateReplaysAndConverges',
+                    'originalNativeJavaTestsReplayBothOrdersAndReachFixedPoint',
+                    'mismatchedNativeTestOrWorkflowInputsAreRejected',
+                    'sealsOriginalNativeMethodsAndBothFullFiles'}
+          assert expected<=names, ('required source recipe tests did not execute',expected-names)
+          assert counts['tests']>=4 and not any(counts[k] for k in ('failures','errors','skipped')), counts
+          print('M3_NEBULA_SOURCE_RECIPE_EXECUTED_PASS',counts)
+          PY
+      - name: Upload canonical OpenRewrite real test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nebula-native-pinned-header-recipe-junit
+          if-no-files-found: warn
+          path: .m3-verified-recipe/synexia-openrewrite-recipes/task-crates/nebula-native-pinned-header-20261130/target/**/surefire-reports/**
+
   swt-receiver:
+    needs: source-recipe
     if: >-
       github.repository == 'hsoliwal/nebula' &&
       (github.event_name != 'pull_request' ||
