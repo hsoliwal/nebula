@@ -256,7 +256,7 @@ public class GridNativeLook_Test {
 			return "Table top=" + top + " first=" + first
 					+ " header=" + table.getHeaderHeight()
 					+ " client=" + table.getClientArea()
-					+ " vbar=" + (table.getVerticalBar() == null ? "absent" : table.getVerticalBar().getSelection());
+					+ " vbar=" + (table.getVerticalBar() == null ? "absent" : String.valueOf(table.getVerticalBar().getSelection()));
 		}
 		if (control instanceof Tree) {
 			final Tree tree = (Tree) control;
@@ -265,7 +265,7 @@ public class GridNativeLook_Test {
 					+ " first=" + (first == null ? "null" : first.getBounds(0))
 					+ " header=" + tree.getHeaderHeight()
 					+ " client=" + tree.getClientArea()
-					+ " vbar=" + (tree.getVerticalBar() == null ? "absent" : tree.getVerticalBar().getSelection());
+					+ " vbar=" + (tree.getVerticalBar() == null ? "absent" : String.valueOf(tree.getVerticalBar().getSelection()));
 		}
 		if (control instanceof Grid) {
 			final Grid grid = (Grid) control;
@@ -276,7 +276,7 @@ public class GridNativeLook_Test {
 					+ " first=" + (first == null ? "null" : first.getBoundsCorrected(0))
 					+ " header=" + grid.getHeaderHeight()
 					+ " client=" + grid.getClientArea()
-					+ " vbar=" + (grid.getVerticalBar() == null ? "absent" : grid.getVerticalBar().getSelection());
+					+ " vbar=" + (grid.getVerticalBar() == null ? "absent" : String.valueOf(grid.getVerticalBar().getSelection()));
 		}
 		return control.getClass().getName();
 	}

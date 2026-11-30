@@ -229,17 +229,20 @@ public class GridScrollAnchor_Test {
         byHeight.setAccessible(true);
         byEndpoints.setAccessible(true);
         assertThrows(IllegalArgumentException.class,
-                () -> invokeExistingRange(grid, byHeight, 1, 200, false, false));
+                () -> invokeExistingRange(grid, byHeight, Integer.valueOf(1), Integer.valueOf(200),
+                        Boolean.FALSE, Boolean.FALSE));
         assertThrows(IllegalArgumentException.class,
-                () -> invokeExistingRange(grid, byHeight, -2, 200, false, false));
+                () -> invokeExistingRange(grid, byHeight, Integer.valueOf(-2), Integer.valueOf(200),
+                        Boolean.FALSE, Boolean.FALSE));
         assertThrows(IllegalArgumentException.class,
-                () -> invokeExistingRange(grid, byHeight, 102, 200, false, false));
+                () -> invokeExistingRange(grid, byHeight, Integer.valueOf(102), Integer.valueOf(200),
+                        Boolean.FALSE, Boolean.FALSE));
         assertThrows(IllegalArgumentException.class,
-                () -> invokeExistingRange(grid, byEndpoints, 1, 1));
+                () -> invokeExistingRange(grid, byEndpoints, Integer.valueOf(1), Integer.valueOf(1)));
         assertThrows(IllegalArgumentException.class,
-                () -> invokeExistingRange(grid, byEndpoints, 0, 100));
+                () -> invokeExistingRange(grid, byEndpoints, Integer.valueOf(0), Integer.valueOf(100)));
         assertThrows(IllegalArgumentException.class,
-                () -> invokeExistingRange(grid, byEndpoints, 101, 0));
+                () -> invokeExistingRange(grid, byEndpoints, Integer.valueOf(101), Integer.valueOf(0)));
 
         // The direct mediator contract is additionally tested when that owner exists.
         Field field = Grid.class.getDeclaredField("viewport");
