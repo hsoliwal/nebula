@@ -207,4 +207,116 @@ public class VncViewerNativeTest {
         }
     }
 
+
+    @Test public void pinnedNativeHeaderStaysAbovePanningVncOnRealScreen() throws Exception {
+        Display display = Display.getCurrent();
+        boolean ownDisplay = display == null;
+        if (ownDisplay) display = new Display();
+        try {
+            Shell shell = new Shell(display, SWT.ON_TOP | SWT.SHELL_TRIM);
+            VncViewer viewer = null;
+            org.eclipse.swt.widgets.Canvas header = null;
+            try {
+                shell.setLayout(new FillLayout());
+                shell.setLocation(60, 60);
+                shell.setSize(640, 440);
+                org.eclipse.swt.custom.LayeredViewport viewport =
+                        new org.eclipse.swt.custom.LayeredViewport(shell, SWT.NONE);
+                viewer = new VncViewer(viewport, SWT.NONE);
+                header = new org.eclipse.swt.widgets.Canvas(viewport, SWT.NONE);
+                org.eclipse.swt.graphics.Color red = display.getSystemColor(SWT.COLOR_RED);
+                org.eclipse.swt.widgets.Canvas paintedHeader = header;
+                paintedHeader.setBackground(red);
+                paintedHeader.addPaintListener(event -> {
+                    event.gc.setBackground(red);
+                    event.gc.fillRectangle(paintedHeader.getClientArea());
+                });
+                shell.open();
+                shell.forceActive();
+                Rectangle shellBounds = shell.getBounds();
+                display.setCursorLocation(shellBounds.x + shellBounds.width + 40,
+                        shellBounds.y + shellBounds.height + 40);
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+                while (viewport.getClientArea().width < 300 && System.nanoTime() < deadline) {
+                    while (display.readAndDispatch()) { /* original SWT UI thread */ }
+                    display.update();
+                    Thread.sleep(10);
+                }
+                assertTrue("native SWT viewport has no area", viewport.getClientArea().width >= 300);
+                org.eclipse.swt.custom.LayeredViewport.Layer desktop =
+                        viewport.addExclusiveControlLayer("VNC desktop", viewer, 0, 0, 580, 360);
+                org.eclipse.swt.custom.LayeredViewport.Layer pinned =
+                        viewport.addExclusiveControlLayer("Pinned VNC header", header, 40, 20, 320, 48);
+                pinned.setFixed(true);
+                viewport.setOrigin(0, 80);
+                viewport.setZoom(1.25);
+                assertEquals(new Rectangle(40, 20, 320, 48), header.getBounds());
+                assertTrue("VNC Canvas must scroll under the native pinned header",
+                        viewer.getBounds().intersects(header.getBounds()));
+                assertFalse("native layering must not connect to RFB implicitly",
+                        viewer.isConnected());
+                awaitNativeHeaderPixel(display, viewer, header, true);
+                pinned.setVisible(false);
+                assertFalse(header.getVisible());
+                awaitNativeHeaderPixel(display, viewer, header, false);
+                pinned.setVisible(true);
+                awaitNativeHeaderPixel(display, viewer, header, true);
+                pinned.remove();
+                desktop.remove();
+                assertFalse("layer detach must not dispose application-owned VNC", viewer.isDisposed());
+            } finally {
+                if (!shell.isDisposed()) shell.dispose();
+            }
+            assertTrue("Shell disposal must dispose native VNC control", viewer.isDisposed());
+            assertTrue("Shell disposal must dispose pinned header", header.isDisposed());
+        } finally {
+            if (ownDisplay && !display.isDisposed()) display.dispose();
+        }
+    }
+
+
+    /** Native screen pixel oracle: logical visibility alone cannot establish OS Z-order. */
+    private static boolean headerIsRedOnScreen(Display display, org.eclipse.swt.widgets.Canvas header) {
+        org.eclipse.swt.graphics.Rectangle bounds = header.getClientArea();
+        if (bounds.width < 4 || bounds.height < 4) return false;
+        org.eclipse.swt.graphics.Point pixel = header.toDisplay(bounds.width / 2, bounds.height / 2);
+        org.eclipse.swt.graphics.Image capture = new org.eclipse.swt.graphics.Image(display, 1, 1);
+        try {
+            org.eclipse.swt.graphics.GC screen = new org.eclipse.swt.graphics.GC(display);
+            try {
+                screen.copyArea(capture, pixel.x, pixel.y);
+            } finally {
+                screen.dispose();
+            }
+            org.eclipse.swt.graphics.ImageData data = capture.getImageData();
+            org.eclipse.swt.graphics.RGB rgb = data.palette.getRGB(data.getPixel(0, 0));
+            return rgb.red >= 250 && rgb.green <= 5 && rgb.blue <= 5;
+        } finally {
+            capture.dispose();
+        }
+    }
+
+    private static void awaitNativeHeaderPixel(Display display, org.eclipse.swt.widgets.Control beneath,
+            org.eclipse.swt.widgets.Canvas header, boolean expectedRed) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(6);
+        int stable = 0;
+        while (System.nanoTime() < deadline) {
+            beneath.redraw();
+            beneath.update();
+            if (header.getVisible()) {
+                header.redraw();
+                header.update();
+            }
+            for (int delivered = 0; delivered < 1000 && display.readAndDispatch(); delivered++) {
+                // Deliver native paints and display-level compositor changes.
+            }
+            display.update();
+            stable = headerIsRedOnScreen(display, header) == expectedRed ? stable + 1 : 0;
+            if (stable >= 2) return;
+            Thread.sleep(30);
+        }
+        fail("SWT screen sample did not settle to expected pinned-header color (red="
+                + expectedRed + ") after native paints");
+    }
+
 }

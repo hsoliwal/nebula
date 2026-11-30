@@ -467,7 +467,8 @@ jobs:
                       'VncCursorNativeTest'}
           assert required <= found, f'missing tests: {required - found}'
           assert ('VncViewerNativeTest', 'layeredViewportOwnsOneVncCanvasAcrossNativePanAndZoom') in methods, 'VNC native viewport test missing'
-          assert executed >= 46, f'expected at least 46 tests, got {executed}'
+          assert ('VncViewerNativeTest', 'pinnedNativeHeaderStaysAbovePanningVncOnRealScreen') in methods, 'VNC pinned-header native screen test missing'
+          assert executed >= 107, f'expected at least 107 tests, got {executed}'
           print('NEBULA_RFB_TYCHO_PROTOCOL_TESTS=PASSED', executed)
           PY
       - name: Upload protocol test results
@@ -585,8 +586,9 @@ jobs:
                   assert tests > 0 and not (failures or errors or skips), file
                   executed += tests
           assert 'TerminalWidgetNativeTest' in seen
-          assert executed >= 3, f'expected at least three Terminal native cases, got {executed}'
+          assert executed >= 7, f'expected at least seven Terminal native cases, got {executed}'
           assert ('TerminalWidgetNativeTest', 'layeredViewportKeepsTerminalFixedAndReleasesItsClipboard') in methods, 'Terminal native viewport test missing'
+          assert ('TerminalWidgetNativeTest', 'pinnedNativeHeaderStaysAbovePanningTerminalOnRealScreen') in methods, 'Terminal pinned-header native screen test missing'
           print('NEBULA_TERMINAL_NATIVE=PASSED', executed)
           PY
       - name: Upload Terminal native test reports
