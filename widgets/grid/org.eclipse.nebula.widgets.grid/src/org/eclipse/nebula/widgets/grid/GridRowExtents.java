@@ -236,7 +236,20 @@ final class GridRowExtents implements GridRowIndex {
 		if (rank == visibleRows) {
 			return totalExtent;
 		}
-		return extentBefore(positionOfRank(rank));
+		// Select the rank and accumulate its pixel prefix in the same Fenwick
+		// descent. Both trees cover identical blocks, including hidden rows.
+		int position = 0;
+		int remaining = rank + 1;
+		long extent = 0;
+		for (int step = Integer.highestOneBit(size); step > 0; step >>= 1) {
+			final int next = position + step;
+			if (next <= size && countTree[next] < remaining) {
+				position = next;
+				remaining -= countTree[next];
+				extent += extentTree[next];
+			}
+		}
+		return extent;
 	}
 
 	/**
