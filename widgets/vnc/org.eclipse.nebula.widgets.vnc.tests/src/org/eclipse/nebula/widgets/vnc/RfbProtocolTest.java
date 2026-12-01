@@ -149,6 +149,38 @@ public final class RfbProtocolTest {
     }
 
     @Test
+    public void streamNoSymbolIsRejectedWithoutWritingKeyboardPacket() throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (RfbClient client = RfbClient.open(
+                new ByteArrayInputStream(scriptedServer(1, 2, 1, new byte[0])),
+                output, true)) {
+            int before = output.size();
+            assertThrows(IllegalArgumentException.class, () -> client.sendKey(true, 0));
+            assertThrows(IllegalArgumentException.class, () -> client.sendKey(false, 0));
+            assertEquals(before, output.size());
+
+            client.sendKey(true, 0x41);
+            client.sendKey(false, 0x41);
+            byte[] sent = output.toByteArray();
+            assertEquals(before + 16, sent.length);
+            DataInputStream events = new DataInputStream(
+                    new ByteArrayInputStream(sent, before, 16));
+            assertEquals(4, events.readUnsignedByte());
+            assertEquals(1, events.readUnsignedByte());
+            assertEquals(0, events.readUnsignedShort());
+            assertEquals(0x41, events.readInt());
+            assertEquals(4, events.readUnsignedByte());
+            assertEquals(0, events.readUnsignedByte());
+            assertEquals(0, events.readUnsignedShort());
+            assertEquals(0x41, events.readInt());
+            assertEquals(0, events.available());
+
+            client.close();
+            assertThrows(IOException.class, () -> client.sendKey(true, 0));
+        }
+    }
+
+    @Test
     public void oversizedServerClipboardAndTruncatedRawFailClosed() throws IOException {
         ByteArrayOutputStream clipboard = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(clipboard);

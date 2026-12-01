@@ -127,8 +127,8 @@ jobs:
           if required_atomicity - methods.get('RfbTileDecoderTest', set()):
               raise SystemExit('RFB_WIRE_HOLD missing atomicity methods: '
                                + str(sorted(required_atomicity - methods.get('RfbTileDecoderTest', set()))))
-          if (min(found.values()) < 1 or sum(found.values()) < 46
-                  or found['RfbProtocolTest'] < 7 or found['RfbTileDecoderTest'] < 10 or nonpass):
+          if (min(found.values()) < 1 or sum(found.values()) < 47
+                  or found['RfbProtocolTest'] < 8 or found['RfbTileDecoderTest'] < 10 or nonpass):
               raise SystemExit(f'RFB_WIRE_HOLD suites={found!r} nonpass={nonpass}')
           print(f'RFB_WIRE_JAVA21_PASS tests={sum(found.values())} nonpass=0')
           RFB_PROOF
