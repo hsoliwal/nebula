@@ -152,7 +152,7 @@ jobs:
         grep -Fx -- '-Dtycho-version=4.0.12' .mvn/maven.config
         mvn -version | tee "$RUNNER_TEMP/nebula-legacy-tycho-maven.txt"
         grep -Eq '^Apache Maven 3[.]9[.]11([[:space:]]|$)' "$RUNNER_TEMP/nebula-legacy-tycho-maven.txt"
-    - name: Run exactly the three original CDateTime Spinner mouse and geometry tests
+    - name: Run the original Spinner tests and the native month-wrap regression
       shell: bash
       run: |
           set -euo pipefail
@@ -177,14 +177,17 @@ jobs:
             "-Dnebula.swt.gc.sha256=${M3_SWT_GC_SHA256:?missing pinned SWT GC}" \
             "-Dtarget-platform-platform=${M3_SWT_PLATFORM:?missing target-platform}"
           python3 - <<'PY'
+          from collections import Counter
           from pathlib import Path
           import xml.etree.ElementTree as ET
           root = Path('widgets/cdatetime/org.eclipse.nebula.widgets.cdatetime.tests/target/surefire-reports')
           reports = sorted(root.glob('TEST-*.xml'))
           if not reports:
               raise SystemExit('CDATETIME_SPINNER_NOT_EXECUTED: no Tycho JUnit XML')
-          needed = {'testSpinnerSelection', 'testSpinnerFieldNext', 'testNativeSpinnerStepperGeometry'}
-          observed, errors = set(), []
+          needed = {'testSpinnerSelection', 'testSpinnerFieldNext', 'testNativeSpinnerStepperGeometry',
+                    'testSpinnerMonthWrapSelection'}
+          expected = Counter({name: 1 for name in needed})
+          observed, errors = Counter(), []
           for file in reports:
               xml = ET.parse(file).getroot()
               for case in xml.iter('testcase'):
@@ -192,15 +195,15 @@ jobs:
                   if classname != 'SpinnerTests':
                       errors.append('unexpected suite: ' + classname)
                   else:
-                      observed.add(case.attrib.get('name', ''))
+                      observed[case.attrib.get('name', '')] += 1
                   for outcome in case:
                       if outcome.tag.rsplit('}', 1)[-1] in {'failure','error','skipped'}:
                           errors.append(file.name + ': ' + case.attrib.get('name','') +
                                         ': ' + outcome.tag)
-          if observed != needed or errors:
-              raise SystemExit(f'CDATETIME_SPINNER_NATIVE_FAIL expected={needed} '
+          if observed != expected or errors:
+              raise SystemExit(f'CDATETIME_SPINNER_NATIVE_FAIL expected={expected} '
                                f'actual={observed} errors={errors}')
-          print('CDATETIME_SPINNER_NATIVE_PASS cases=3 gtk_native_events=true')
+          print('CDATETIME_SPINNER_NATIVE_PASS cases=4 gtk_native_events=true')
           PY
     - name: Preserve native CDateTime Spinner Tycho JUnit receipts
       if: always()
