@@ -96,6 +96,65 @@ public class GridRowTree_Test {
 		}
 	}
 
+	@Test
+	public void materializedWalkPreservesSparseRowOrderThroughEdits() {
+		assumeTrue("the row tree is the item list of the viewport mode only", GridViewport.ENABLED);
+		final Grid grid = new Grid(shell, SWT.VIRTUAL | SWT.V_SCROLL);
+		new GridColumn(grid, SWT.NONE).setTree(true);
+		final GridItem root = new GridItem(grid, SWT.NONE);
+		final GridItem tail = new GridItem(grid, SWT.NONE);
+		root.setItemCount(65_536);
+		// A virtual Grid starts flat; only creating children installs the tree.
+		final GridRowTree tree = grid.rowTree();
+		assertNotNull(tree);
+		assertEquals(65_538, tree.size());
+		assertMaterialized(tree, root, tail);
+
+		// Bind sparse slots out of order; retain logical row order, not physical
+		// lane order or order of materialization.
+		final GridItem high = root.getItem(65_535);
+		final GridItem low = root.getItem(7);
+		assertMaterialized(tree, root, low, high, tail);
+		assertEquals(8, tree.indexOf(low));
+		assertEquals(65_536, tree.indexOf(high));
+
+		root.setItemCount(32);
+		assertEquals(34, tree.size());
+		assertMaterialized(tree, root, low, tail);
+		final GridItem inserted = new GridItem(root, SWT.NONE, 0);
+		assertMaterialized(tree, root, inserted, low, tail);
+		inserted.dispose();
+		assertMaterialized(tree, root, low, tail);
+
+		// Changing visible counts must ignore the packed materialization flag.
+		root.setExpanded(true);
+		assertEquals(34, tree.visibleCount());
+		root.setExpanded(false);
+		assertEquals(2, tree.visibleCount());
+		assertMaterialized(tree, root, low, tail);
+
+		root.dispose();
+		assertMaterialized(tree, tail);
+		tail.dispose();
+		assertMaterialized(tree);
+		final GridItem reused = new GridItem(grid, SWT.NONE);
+		reused.setItemCount(128);
+		final GridItem last = reused.getItem(127);
+		assertMaterialized(tree, reused, last);
+	}
+
+	private static void assertMaterialized(final GridRowTree tree, final GridItem... expected) {
+		final int before = tree.materializedCount();
+		int count = 0;
+		for (final GridItem item : tree.materialized()) {
+			org.junit.Assert.assertTrue("unexpected materialized item", count < expected.length);
+			assertSame(expected[count++], item);
+		}
+		assertEquals(expected.length, count);
+		assertEquals(before, tree.materializedCount());
+		assertEquals(expected.length, before);
+	}
+
 	private static void check(final Grid grid, final GridRowTree tree, final Random random) {
 		final GridItem[] items = grid.getItems();
 		assertEquals(items.length, tree.size());
