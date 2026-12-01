@@ -4,17 +4,16 @@
 > release name, the update site or a date. Bundle and feature versions are set
 > in #754 (see "Versions").
 >
-> - Checked against `master` at `0c3da6e2bbab` (merge of #768, 2026-11-30);
->   the test status also covers #770 and #773 (merged at `71314ab53a92`).
-> - Covers the pull requests merged into `master` from #653 to #768
->   (2026-11-24 to 2026-11-30) that change shipped widget code, and the version
+> - Checked against `master` at `40a3803846b7` (merge of #781, 2026-12-01).
+> - Covers the pull requests merged into `master` from #653 to #781
+>   (2026-11-24 to 2026-12-01) that change shipped widget code, and the version
 >   changes of #754. Pull requests that change only tests, CI or documentation
 >   are not listed. The DrawnBrowser changes (#655, which carries #659 and
 >   #660; #684; #725) are not listed, because DrawnBrowser is not part of any
 >   feature on the update site. #756,
 >   #757 and #763 were merged into other branches and are not on `master`.
-> - GitHub counts 716 merged pull requests in this fork as of 2026-11-30
->   (including #768), some of them merged into other branches. Earlier changes
+> - GitHub counts 727 merged pull requests in this fork as of 2026-12-01
+>   (including #781), some of them merged into other branches. Earlier changes
 >   are not itemised here.
 > - Measured numbers are copied from the pull request that made the change.
 >   Unless a line says otherwise, they come from the author's local runs on
@@ -32,13 +31,18 @@
   Spinner's top left corner. #773 changed only the test (`cdatetime.tests` now
   passes in routine CI and in release verification, see "Test status"); the
   SWT behaviour itself is left to the SWT owner.
-- **Grid GTK3 contract failures** (#760) are in the tests, not the widget:
-  the eight original-mode failures are tests of viewport-only behaviour that
-  run without the suite's existing viewport assumption, and the native-look
-  test applies its win32 residuals on GTK, where the Grid's native theme does
-  not exist. The test fixes are pending.
+- **Grid GTK3 contract failures** (#760) were in the tests, not the widget,
+  and #780 fixed them in the tests: the original-mode JVM now skips the tests
+  of viewport-only behaviour, and the native-look residual check runs on win32
+  only. The workflow is green (see "Test status"). Two points stay open:
+  - the native-look residual budgets are documented for win32 only, so GTK and
+    Cocoa have no residual check yet;
+  - #780 records a possible upstream defect: in original mode,
+    `Grid.getTopIndex()` returns a hidden row after its parent is collapsed.
+    It has not been checked against eclipse/nebula.
 - **Release verification passed on `master`** at `71314ab53a92` (the merge
-  of #773, run 46413190604). It has not been re-run on later `master` commits.
+  of #773, run 46413190604). It has not been re-run on later `master` commits,
+  so it does not cover #775 or #777 to #781.
 
 ## Before you upgrade
 
@@ -290,9 +294,22 @@ All three changes apply in viewport mode. Original mode
   contains the graph, when the graph is shown, instead of only the trace. Error
   bars and caps outside the trace's bounds therefore appear at once (#695,
   #699).
-- **VNC viewer (incubation):** scaled frames are drawn without interpolation, so
-  framebuffer colours stay exact (#668).
-- **CWT and CDateTime (#753, #761, #766):**
+- **VNC viewer (incubation):**
+  - Scaled frames are drawn without interpolation, so framebuffer colours stay
+    exact (#668).
+  - A stream session (`RfbClient.open(InputStream, OutputStream, true)`) now
+    accepts a `DesktopSize` update whose x or y is not 0 (#777). RFC 6143
+    (section 7.8.2) says that these fields are ignored, and the other
+    `RfbClient` mode already ignored them. Before, the stream session threw
+    `IOException("invalid RFB DesktopSize origin")`. The framebuffer's size
+    limits still apply.
+  - An RRE, TRLE or ZRLE rectangle reaches the framebuffer only after all of
+    its data has been read and checked (#779). Before, invalid or truncated
+    data late in a rectangle threw `IOException` after part of the rectangle
+    had already been written. The decoder now fills a temporary pixel patch
+    first; #779 states that it is bounded to 64 MiB for a rectangle of the
+    maximum size, and that its memory cost has not been measured.
+- **CWT and CDateTime (#753, #761, #766, #781):**
   - Tab now reaches a `VCanvas` panel from a native control through SWT's own
     traversal. A native control's Traverse listeners still see the Tab and can
     veto it. Clicking a `NO_FOCUS` or disabled virtual control, or empty canvas
@@ -302,6 +319,15 @@ All three changes apply in viewport mode. Original mode
     upstream change from 2020 (Bug 560694, first released in 2.4.0) had removed
     this. Month-only and year-only pickers and the vertical 12-hour discrete
     clock stay out of the Tab order.
+  - In viewport mode, the first frame that a SIMPLE `CDateTime` paints after
+    an ancestor is shown again now shows the refreshed picker, as the stock
+    `CDateTime` does (#781). On stock SWT such a combo gets no Show event, only
+    a Paint. The picker refresh held while the combo was hidden ran in that
+    Paint, but after the panel had painted the picker, so the first frame
+    showed the stale picker (for example the month from before the hide). Only
+    the order of the combo's own Paint listeners changes; nothing is painted
+    twice and no redraw is added. `-Dswt.widget.mode.CDateTime=original`
+    keeps the stock code paths.
   - `BaseCombo`: clicking the drop button closes a popup that never received a
     Deactivate event.
   - `VTracker` no longer removes and re-adds its FocusIn filter while a FocusIn
@@ -371,18 +397,23 @@ Set in #754 from a japicmp comparison against the V3.4.0 release jars
     paint from `CTabFolder.redrawTabs()` (#743, #745);
   - a resize repaints the whole widget (#743);
   - GTK overlay scroll bars draw over the client area, so the full Grid contract
-    tests run with classic scroll bars (#740).
+    tests run with classic scroll bars (#740);
+  - GtkTreeView also paints a 64 px pixel-cache band above or below the shown
+    rows, so an `SWT.VIRTUAL` XViewer tree gets `SetData` for the rows in that
+    band as well (#778).
 
 ## Test status at the time of writing
 
 - **`Java CI with Maven`** (jobs "Java 21 compile" and
-  "remote-browser-cpu-junit"): green on run 46334985819 (2026-11-30). That run
-  tested the merge ref of #767: `master` at `7e710bd91f0c` plus #767's change to
-  one workflow file, which are the two parents of `ee5cc892e701` (the merge of
-  #767). #768 was merged after that run.
-  The workflow runs on pull requests, not on pushes to `master`. `CodeQL` and
-  `Cross-repo SWT DOOP sparse storage Java 21` are green on the `master` push
-  after #767 (runs 46335723023 and 46335722855).
+  "remote-browser-cpu-junit"): green on run 46540549248 (2026-11-30). That run
+  tested the merge ref of #781: `master` at `cd45ddc90510` plus #781's last
+  head `c6f5eb3853f6`. Today's `master` (`40a3803846b7`) differs from that tree
+  only by the three Grid test files of #780, whose own run on its merge ref is
+  green too (46539996358).
+  The workflow runs on pull requests, not on pushes to `master`. `CodeQL` is
+  green on the `master` push of #781 (run 46545643424).
+  `Cross-repo SWT DOOP sparse storage Java 21` was green on the `master` push
+  after #767 (run 46335722855) and has not run on `master` since.
 - **`Nebula release verification`** runs every active widget test module with
   failures fatal, on dispatch or on pushes to `release/**`.
   - On `master` at `71314ab53a92` (the merge of #773, run 46413190604,
@@ -408,6 +439,9 @@ Set in #754 from a japicmp comparison against the V3.4.0 release jars
     removed their `skipTests` setting. #773 removed it from `cdatetime.tests`
     too: `Java CI with Maven` run 46400533827 (attempt 2), on #773's last head
     `9f8df14d1857`, ran 73 `cdatetime.tests` tests with 0 failures.
+  - #781 added `CDateTimeViewportTest` to the `cdatetime.tests` that routine CI
+    runs: `Java CI with Maven` run 46540549248 ran 77 `cdatetime.tests` tests
+    with 0 failures, among them `CDateTimeViewportTest` 4/4.
 - **`SpinnerTests.testSpinnerSelection` on GTK3** (#773, a change to the test
   only). The test mapped its click point with `Spinner.toDisplay`. On GTK3 that
   mapping starts at the Spinner's increment button instead of the Spinner's top
@@ -424,14 +458,39 @@ Set in #754 from a japicmp comparison against the V3.4.0 release jars
   `VirtualItemStorage` at a pinned SWT commit and runs its 7 JUnit 5 tests. In
   `master` run 46290357444 all 7 tests passed, but the report check failed
   because of the console launcher's `name()` test names; #767 fixed the check.
-- **`Nebula Grid viewport contracts (GTK3)`**, on the last head of #760 (run
-  46269946029): viewport job 910 tests with 1 failure; original job 897 tests
-  with 8 failures. On `master` content before #760 (run 46217491512) the jobs
-  had 14 failures and 1 error, and 24 failures and 4 errors.
-  - Left to the owner: `GridNativeLook_Test` in the viewport job, and
-    `GridScrollAnchor_Test` (7) and `GridGCProxyDeviceRegion_Test`, which are
-    viewport-only, in the original-mode job.
-  - Later runs of this workflow are not summarised here.
+- **`Nebula Grid viewport contracts (GTK3)`** is green on the merge ref of #780
+  (last head `33feddb83a64`, run 46539996339, attempt 2): viewport job
+  912 tests, 0 failures, 2 skipped; original job 899 tests, 0 failures,
+  35 skipped. In attempt 1 the viewport job could not resolve the Tycho build
+  extension and ran no test.
+  - #780 changed only three test files. In the original-mode JVM,
+    `GridGCProxyDeviceRegion_Test` and six `GridScrollAnchor_Test` methods,
+    which test viewport-only behaviour, are now skipped instead of failing.
+    `GridNativeLook_Test` checks its residuals on win32 only, so it is skipped
+    on GTK after writing its captures.
+  - Earlier runs: on the last head of #760 (run 46269946029) the viewport job
+    ran 910 tests with 1 failure and the original job 897 tests with
+    8 failures. On `master` content before #760 (run 46217491512) the jobs had
+    14 failures and 1 error, and 24 failures and 4 errors.
+- **`XViewerViewport_Test` on GTK3** (#778, a change to the test only).
+  Release verification run 46277658456 (on `00dfc9627b`) failed
+  `millionNodeVirtualViewerMaterializesOnlyVisibleRows`: at the end of the
+  tree, a row three rows above the top row was requested, outside the test's
+  2-row slack. GtkTreeView itself requested it, for its 64 px pixel-cache
+  band. Whether that band reaches a third row depends on the shell trim SWT
+  applies, so on geometry and test order, not on timing. On GTK the test now
+  accepts exactly the rows that meet that band; elsewhere it keeps the 2-row
+  slack. XViewer and SWT are unchanged. `Java CI with Maven` run 46418740609,
+  on #778's last head, ran `XViewerViewport_Test` 7/7.
+- **VNC changes (#777, #779).** On each pull request's last head,
+  `VNC Java 21 wire-protocol JUnit` passed (runs 46416804008 and
+  46418986966). `Nebula RFB headless contracts` passed on ubuntu-24.04 and
+  windows-2025, and its macos-15 job was cancelled (runs 46416804007 and
+  46418987034). `Nebula Terminal and RFB/VNC contracts` stopped in its first
+  job, which needs a private read credential that the runs did not have, so
+  its other jobs were skipped (runs 46416803995 and 46418986956). #779
+  states that the Tycho/JUnit 4 tests and the source-built SWT GTK3 native
+  tests had not run.
 - Several of the pull requests listed above (for example #661, #703, #759 and
   #768)
   say in their descriptions that some native or full-reactor tests had not run
