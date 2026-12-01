@@ -1,0 +1,171 @@
+# SPDX-License-Identifier: EPL-2.0
+# This independent GTK3 runner is diagnostic ONLY, never source-recipe admission.
+name: Native pinned-header pixel diagnostic — not a release gate
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/native-pinned-header-diagnostic-20261201.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: native-header-diagnostic-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-diagnostic-only:
+    if: >-
+      github.repository == 'hsoliwal/nebula' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        widget: [vnc, terminal]
+    env:
+      SWT_GTK4: '0'
+      GDK_BACKEND: x11
+      MAVEN_OPTS: -Xmx2g
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Exact original test-owner source identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object widgets/vnc/org.eclipse.nebula.widgets.vnc.tests/src/org/eclipse/nebula/widgets/vnc/VncViewerNativeTest.java)" = "09229f80a5b13ea81425db89130731762fcb0acb"
+          test "$(git hash-object widgets/terminal/org.eclipse.nebula.widgets.terminal.tests/src/org/eclipse/nebula/widgets/terminal/TerminalWidgetNativeTest.java)" = "56f80770c98b5f175ecec35752f9bb2343012a29"
+          test "$(git hash-object releng/swt-receiver/verify_reusable_receiver.py)" = "8c6b64deb5496cb48bca67aa7fa6016d3cc4d7ef"
+          echo 'DIAGNOSTIC_ONLY_SOURCE_IDENTITIES_MATCH'
+      - name: Install SHA-512 verified Maven 3.9.11
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=3.9.11
+          archive="$RUNNER_TEMP/apache-maven-$version-bin.tar.gz"
+          expected=bcfe4fe305c962ace56ac7b5fc7a08b87d5abd8b7e89027ab251069faebee516b0ded8961445d6d91ec1985dfe30f8153268843c89aa392733d1a3ec956c9978
+          ok=0
+          for url in "https://archive.apache.org/dist/maven/maven-3/$version/binaries/apache-maven-$version-bin.tar.gz" "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/$version/apache-maven-$version-bin.tar.gz"; do
+            if curl --fail --location --silent --show-error --retry 4 --retry-delay 5 --retry-all-errors --connect-timeout 20 --max-time 160 "$url" --output "$archive" && printf '%s  %s\n' "$expected" "$archive" | sha512sum --check --status; then ok=1; break; fi
+            rm -f "$archive"
+          done
+          test "$ok" = 1 || { echo 'verified Maven unavailable' >&2; exit 1; }
+          mkdir -p "$RUNNER_TEMP/maven-pinned"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/maven-pinned"
+          echo "$RUNNER_TEMP/maven-pinned/apache-maven-$version/bin" >> "$GITHUB_PATH"
+      - name: Download original GTK3 receiver from successful pinned run
+        uses: actions/download-artifact@v4
+        with:
+          name: nebula-terminal-vnc-pinned-swt
+          repository: hsoliwal/nebula
+          run-id: 46364431997
+          github-token: ${{ github.token }}
+          path: releng/swt-receiver/swt-receiver-p2/target
+      - name: Verify original SWT source and native receipt
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=releng/swt-receiver/swt-receiver-p2/target
+          test -f "$root/binding/receiver.env"
+          test -f "$root/binding/composite/compositeContent.xml"
+          python3 releng/swt-receiver/verify_reusable_receiver.py "$root"
+          python3 releng/swt-receiver/verify_gtk_host_tests.py verify "$root"
+          grep -q '5b210df8be08755c5fbd56ee9149127b38bcafb8' "$root/binding/expected.json"
+          cat "$root/binding/receiver.env" >> "$GITHUB_ENV"
+      - name: Install native X11 test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgtk-3-0 dbus-x11 openbox wmctrl x11vnc
+      - name: Execute real original JUnit4 UI harness under GTK3
+        shell: bash
+        env:
+          WIDGET: ${{ matrix.widget }}
+        run: |
+          set -euo pipefail
+          dbus-run-session -- xvfb-run --auto-servernum -s '-screen 0 1280x800x24' bash -ec '
+            set -euo pipefail
+            openbox --sm-disable >"$RUNNER_TEMP/nebula-native-header-openbox.log" 2>&1 &
+            wm_pid=$!
+            trap "kill $wm_pid 2>/dev/null || true" EXIT
+            for i in $(seq 1 100); do if wmctrl -m >/dev/null 2>&1; then break; fi; sleep 0.1; done
+            wmctrl -m >/dev/null || { echo "native window manager absent" >&2; exit 1; }
+            if [ "$WIDGET" = vnc ]; then
+              x11vnc -display "$DISPLAY" -localhost -nopw -forever -shared -rfbport 5913 -noxdamage >"$RUNNER_TEMP/nebula-native-header-x11vnc.log" 2>&1 &
+              vnc_pid=$!
+              trap "kill $vnc_pid $wm_pid 2>/dev/null || true" EXIT
+              ready=0
+              for i in $(seq 1 100); do
+                if (echo >/dev/tcp/127.0.0.1/5913) 2>/dev/null; then ready=1; break; fi
+                kill -0 "$vnc_pid" 2>/dev/null || { cat "$RUNNER_TEMP/nebula-native-header-x11vnc.log" >&2; exit 1; }
+                sleep 0.1
+              done
+              test "$ready" = 1 || { echo "RFB server unavailable" >&2; exit 1; }
+              export NEBULA_RFB_REAL_SERVER_PORT=5913
+              pom=widgets/vnc/pom.xml
+              testmod=:org.eclipse.nebula.widgets.vnc.tests
+            else
+              pom=widgets/terminal/pom.xml
+              testmod=:org.eclipse.nebula.widgets.terminal.tests
+            fi
+            bash releng/swt-receiver/retry-transient-maven-503.sh mvn -B -ntp -f "$pom" -pl "$testmod" -am -Dtycho.localArtifacts=ignore "-Dtarget-platform-platform=$M3_SWT_PLATFORM" -DfailIfNoTests=true clean verify
+          '
+      - name: Require pinned-header real-screen method and zero skips
+        shell: bash
+        env:
+          WIDGET: ${{ matrix.widget }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          widget=os.environ['WIDGET']
+          assert widget in ('vnc','terminal')
+          if widget=='vnc':
+              root=Path('widgets/vnc/org.eclipse.nebula.widgets.vnc.tests/target')
+              required=('VncViewerNativeTest','pinnedNativeHeaderStaysAbovePanningVncOnRealScreen')
+              threshold=107
+          else:
+              root=Path('widgets/terminal/org.eclipse.nebula.widgets.terminal.tests/target')
+              required=('TerminalWidgetNativeTest','pinnedNativeHeaderStaysAbovePanningTerminalOnRealScreen')
+              threshold=7
+          reports=list(root.rglob('TEST-*.xml'))
+          assert reports, 'missing JUnit4 reports: compilation is not native acceptance'
+          stats=dict(tests=0,failures=0,errors=0,skipped=0)
+          cases=[]
+          for report in reports:
+              xml=ET.parse(report).getroot()
+              suites=list(xml.findall('testsuite')) if xml.tag=='testsuites' else [xml]
+              for suite in suites:
+                  for key in stats: stats[key]+=int(suite.attrib.get(key,0))
+                  for case in suite.iter('testcase'):
+                      name=(case.attrib.get('classname','').rsplit('.',1)[-1],case.attrib.get('name',''))
+                      bad=any(case.find(tag) is not None for tag in ('failure','error','skipped'))
+                      cases.append((name,bad))
+          assert stats['tests']>=threshold and not any(stats[k] for k in ('failures','errors','skipped')),stats
+          matching=[item for item in cases if item[0]==required]
+          assert len(matching)==1 and not matching[0][1],('pinned-header native test did not execute',matching)
+          print('DIAGNOSTIC_ONLY_NATIVE_PIXEL_PASS_NOT_SOURCE_RECIPE',widget,stats)
+          PY
+      - name: Retain native reports and logs for investigation
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostic-only-native-header-${{ matrix.widget }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            widgets/vnc/org.eclipse.nebula.widgets.vnc.tests/target/surefire-reports/
+            widgets/terminal/org.eclipse.nebula.widgets.terminal.tests/target/surefire-reports/
+            widgets/vnc/org.eclipse.nebula.widgets.vnc.tests/target/**/*.log
+            widgets/terminal/org.eclipse.nebula.widgets.terminal.tests/target/**/*.log
+
+# This check does NOT satisfy or bypass the source-recipe -> SWT native release gate.
