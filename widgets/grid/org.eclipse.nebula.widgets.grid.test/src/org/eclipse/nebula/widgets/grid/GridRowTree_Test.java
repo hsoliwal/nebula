@@ -143,6 +143,41 @@ public class GridRowTree_Test {
 		assertMaterialized(tree, reused, last);
 	}
 
+	@Test
+	public void sparseClearRetainsDetachedLogicalRowsAndReusesEmptyLanes() {
+		assumeTrue("the row tree is the item list of the viewport mode only", GridViewport.ENABLED);
+		final Grid grid = new Grid(shell, SWT.VIRTUAL | SWT.V_SCROLL);
+		new GridColumn(grid, SWT.NONE).setTree(true);
+		final GridItem root = new GridItem(grid, SWT.NONE);
+		final GridItem tail = new GridItem(grid, SWT.NONE);
+		root.setItemCount(65_536);
+		final GridRowTree tree = grid.rowTree();
+		assertNotNull(tree);
+		final GridItem high = root.getItem(65_535);
+		final GridItem low = root.getItem(7);
+		assertMaterialized(tree, root, low, high, tail);
+		assertEquals(65_538, tree.size());
+
+		grid.clearItems();
+		assertEquals(0, grid.getItemCount());
+		assertMaterialized(tree);
+		assertEquals(-1, root.rowTreeSlot());
+		assertEquals(-1, low.rowTreeSlot());
+		assertEquals(-1, high.rowTreeSlot());
+		assertEquals(-1, tail.rowTreeSlot());
+		assertEquals(0, root.getRowIndex());
+		assertEquals(8, low.getRowIndex());
+		assertEquals(65_536, high.getRowIndex());
+		assertEquals(65_537, tail.getRowIndex());
+
+		final GridItem reused = new GridItem(grid, SWT.NONE);
+		reused.setItemCount(128);
+		assertSame(tree, grid.rowTree());
+		final GridItem last = reused.getItem(127);
+		assertMaterialized(tree, reused, last);
+		assertEquals(128, tree.indexOf(last));
+	}
+
 	private static void assertMaterialized(final GridRowTree tree, final GridItem... expected) {
 		final int before = tree.materializedCount();
 		int count = 0;
