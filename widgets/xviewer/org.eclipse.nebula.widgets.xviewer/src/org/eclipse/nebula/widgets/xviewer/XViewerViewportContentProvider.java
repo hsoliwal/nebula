@@ -62,6 +62,7 @@ public final class XViewerViewportContentProvider implements ILazyTreeContentPro
    private final List<Object> deferredParents = new ArrayList<>();
    private final List<Integer> deferredIndexes = new ArrayList<>();
    private int[] materializedRoots = new int[0];
+   private int materializedRootCount;
    private int materializedCount;
 
    XViewerViewportContentProvider(XViewer viewer, ITreeContentProvider delegate) {
@@ -89,11 +90,7 @@ public final class XViewerViewportContentProvider implements ILazyTreeContentPro
     * root share of {@link #getMaterializedCount()} when every root row was requested once per residency
     */
    public int getMaterializedRootCount() {
-      int count = 0;
-      for (int word : materializedRoots) {
-         count += Integer.bitCount(word);
-      }
-      return count;
+      return materializedRootCount;
    }
 
    @Override
@@ -208,6 +205,7 @@ public final class XViewerViewportContentProvider implements ILazyTreeContentPro
       deferredIndexes.clear();
       cachedReferences = 0;
       materializedRoots = new int[0];
+      materializedRootCount = 0;
       materializedCount = 0;
    }
 
@@ -223,7 +221,34 @@ public final class XViewerViewportContentProvider implements ILazyTreeContentPro
     * @return one past the highest root index that may be materialized
     */
    int materializedRootLimit() {
-      return materializedRoots.length << 5;
+      return (int) Math.min((long) materializedRoots.length << 5, Integer.MAX_VALUE);
+   }
+
+   /**
+    * First materialized root at or after {@code from}, strictly below {@code limit}, or -1.
+    * Skip empty words using the original packed lane; never ask the native tree for an unread row.
+    * Re-read the lane on every call, so a reentrant native request between calls remains observable.
+    */
+   int nextMaterializedRoot(int from, int limit) {
+      if (from < 0 || from >= limit) {
+         return -1;
+      }
+      int word = from >>> 5;
+      int lastWord = Math.min(materializedRoots.length - 1, (limit - 1) >>> 5);
+      if (word > lastWord) {
+         return -1;
+      }
+      int bits = materializedRoots[word] & (-1 << (from & 31));
+      while (true) {
+         if (bits != 0) {
+            int index = (word << 5) + Integer.numberOfTrailingZeros(bits);
+            return index < limit ? index : -1;
+         }
+         if (++word > lastWord) {
+            return -1;
+         }
+         bits = materializedRoots[word];
+      }
    }
 
    /** Returns true only for the first materialization of this root index. */
@@ -237,6 +262,9 @@ public final class XViewerViewportContentProvider implements ILazyTreeContentPro
       int bit = 1 << (index & 31);
       boolean fresh = (materializedRoots[word] & bit) == 0;
       materializedRoots[word] |= bit;
+      if (fresh) {
+         materializedRootCount++;
+      }
       return fresh;
    }
 
