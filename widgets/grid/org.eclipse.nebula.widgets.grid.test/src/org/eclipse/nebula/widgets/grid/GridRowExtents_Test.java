@@ -123,6 +123,29 @@ public class GridRowExtents_Test {
 	}
 
 	@Test
+	public void fusedRankPrefixKeepsLongSumsAndHiddenPositions() {
+		final int huge = Integer.MAX_VALUE;
+		final int[] extents = { 0, huge, 0, 0, huge, 3, 0, 9, 0 };
+		final GridRowExtents index = new GridRowExtents();
+		index.rebuild(extents.length, p -> extents[p]);
+		assertAnswers(index, extents, extents.length);
+		assertEquals(2L * huge, index.extentOfRank(2));
+		assertEquals(2L * huge + 12L, index.extentOfRank(4));
+		extents[0] = huge;
+		index.set(0, huge);
+		extents[4] = 0;
+		index.set(4, 0);
+		assertAnswers(index, extents, extents.length);
+		// Shrink a previously large tree and append across a power of two.
+		index.rebuild(3, p -> extents[p]);
+		assertAnswers(index, extents, 3);
+		for (int p = 3; p < extents.length; p++) {
+			index.append(extents[p]);
+			assertAnswers(index, extents, p + 1);
+		}
+	}
+
+	@Test
 	public void millionPositionsAnswerInLogarithmicSteps() {
 		final int count = 1_000_000;
 		final GridRowExtents index = new GridRowExtents();
