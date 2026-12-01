@@ -6,6 +6,7 @@ package org.eclipse.nebula.widgets.vnc;
 
 import static org.junit.Assert.*;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -108,6 +109,59 @@ public class RfbAdvancedEncodingsTest {
             deflater.write(bytes);
         }
         return result.toByteArray();
+    }
+
+    @Test public void tightLateInvalidPaletteIndexDoesNotChangeFramebufferOrGutters() throws Exception {
+        final int stride = 8;
+        int[] frame = new int[stride * 4];
+        Arrays.fill(frame, 0x13579b);
+        int[] before = frame.clone();
+        ByteArrayOutputStream payload = new ByteArrayOutputStream();
+        DataOutputStream wire = new DataOutputStream(payload);
+        wire.writeByte(0xe0); // Explicit uncompressed palette filter
+        wire.writeByte(1); // Palette filter id
+        wire.writeByte(2); // Exactly three colors
+        wire.write(new byte[] {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, (byte) 0x88, (byte) 0x99});
+        wire.write(new byte[] {0, 1, 2, 0, 1, 2, 0, 3}); // Last index invalid
+        wire.flush();
+        try (RfbTightDecoder decoder = new RfbTightDecoder()) {
+            assertThrows(IOException.class, () -> decoder.decode(
+                    new DataInputStream(new ByteArrayInputStream(payload.toByteArray())),
+                    frame, stride, 1, 1, 4, 2));
+        }
+        assertArrayEquals(before, frame);
+    }
+
+    @Test public void tightCompressedLateInvalidPaletteIndexIsAtomic() throws Exception {
+        final int stride = 8;
+        int[] frame = new int[stride * 5];
+        Arrays.fill(frame, 0x224466);
+        int[] before = frame.clone();
+        byte[] indices = new byte[] {0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 3};
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        byte[] chunk;
+        try (DeflaterOutputStream compressor = new DeflaterOutputStream(
+                compressed, new Deflater(), 512, true)) {
+            compressor.write(indices);
+            compressor.flush(); // Retain a persistent Tight zlib stream
+            chunk = compressed.toByteArray();
+        }
+        assertTrue("compact length fixture is one byte", chunk.length > 0 && chunk.length < 128);
+        ByteArrayOutputStream payload = new ByteArrayOutputStream();
+        DataOutputStream wire = new DataOutputStream(payload);
+        wire.writeByte(0x40); // Basic compression, explicit palette filter, stream 0
+        wire.writeByte(1);
+        wire.writeByte(2);
+        wire.write(new byte[] {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, (byte) 0x88, (byte) 0x99});
+        wire.writeByte(chunk.length);
+        wire.write(chunk);
+        wire.flush();
+        try (RfbTightDecoder decoder = new RfbTightDecoder()) {
+            assertThrows(IOException.class, () -> decoder.decode(
+                    new DataInputStream(new ByteArrayInputStream(payload.toByteArray())),
+                    frame, stride, 2, 1, 4, 3));
+        }
+        assertArrayEquals(before, frame);
     }
 
     @Test public void protocol37NoneHasNoSecurityResult() throws Exception {
