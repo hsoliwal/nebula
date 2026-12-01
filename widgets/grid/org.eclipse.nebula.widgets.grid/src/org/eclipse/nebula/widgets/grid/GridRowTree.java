@@ -41,7 +41,7 @@ import org.eclipse.nebula.widgets.grid.model.HeapGrowth;
  * {@link GridItem#setItemCount(int)} created and nobody has read. Its slot keeps its parent in the
  * owner lane and its extent in the weight lane; {@code get(int)} and the iterator make its item
  * through the Grid ({@code setFacades(java.util.function.IntFunction)}), {@code materialized()}
- * walks only the items made so far.
+ * walks only the items made so far, pruning subtrees with no materialized item.
  * </p>
  * <p>
  * Density: every slot keeps five 4-byte lanes (left, right, up, size, item) and one byte (AVL
@@ -64,6 +64,11 @@ final class GridRowTree extends AbstractList<GridItem> implements GridRowIndex {
 	private static final int DIRTY = 0x40;
 	private static final int SHOWN = 0x80;
 
+	/* The subtree-size lane needs only 31 bits: its sign bit records whether
+	 * that subtree contains a materialized item, without another allocated lane. */
+	private static final int MATERIALIZED = Integer.MIN_VALUE;
+	private static final int SIZE_MASK = Integer.MAX_VALUE;
+
 	/* the parent item of each row without an item (null for a row with one); null until the first such row */
 	private GridItem[] owners;
 	private int unread;
@@ -74,6 +79,7 @@ final class GridRowTree extends AbstractList<GridItem> implements GridRowIndex {
 	private int[] right = new int[0];
 	private int[] up = new int[0];
 	private byte[] heights = new byte[0];
+	/* Low 31 bits: subtree size; sign bit: a materialized item exists in the subtree. */
 	private int[] sizes = new int[0];
 	/* the visible rows of each subtree; null while every row is shown (they equal the sizes) */
 	private int[] visibles;
@@ -156,6 +162,11 @@ final class GridRowTree extends AbstractList<GridItem> implements GridRowIndex {
 			owners[slot] = null;
 		}
 		unread--;
+		// Materialization changes no topology. Propagate the newly true summary
+		// until an ancestor already records a materialized descendant.
+		for (int node = slot; node != NONE && !hasMaterialized(node); node = up[node]) {
+			sizes[node] |= MATERIALIZED;
+		}
 		item.enteredRowTree(slot);
 	}
 
@@ -230,7 +241,7 @@ final class GridRowTree extends AbstractList<GridItem> implements GridRowIndex {
 	/** @return the items made so far, in row order; walking it makes none */
 	Iterable<GridItem> materialized() {
 		return () -> new Iterator<GridItem>() {
-			private int next = skipUnread(first(root));
+			private int next = unread == 0 ? first(root) : firstMaterialized(root);
 
 			@Override
 			public boolean hasNext() {
@@ -243,18 +254,51 @@ final class GridRowTree extends AbstractList<GridItem> implements GridRowIndex {
 					throw new NoSuchElementException();
 				}
 				final GridItem item = items[next];
-				next = skipUnread(successor(next));
+				next = unread == 0 ? successor(next) : nextMaterialized(next);
 				return item;
 			}
 		};
 	}
 
-	private int skipUnread(final int from) {
-		int slot = from;
-		while (slot != NONE && items[slot] == null) {
-			slot = successor(slot);
+	/* Read the packed subtree summary, never a facade or a secondary index. */
+	private boolean hasMaterialized(final int node) {
+		return node != NONE && (sizes[node] & MATERIALIZED) != 0;
+	}
+
+	/* First materialized slot in row order; unread-only subtrees are pruned. */
+	private int firstMaterialized(final int subtree) {
+		int node = subtree;
+		while (hasMaterialized(node)) {
+			if (hasMaterialized(left[node])) {
+				node = left[node];
+			} else if (items[node] != null) {
+				return node;
+			} else {
+				node = right[node];
+			}
 		}
-		return slot;
+		return NONE;
+	}
+
+	/* In-order successor restricted to materialized slots. Descend only into
+	 * subtrees whose packed summary is set, or climb existing parent links. */
+	private int nextMaterialized(final int slot) {
+		if (hasMaterialized(right[slot])) {
+			return firstMaterialized(right[slot]);
+		}
+		int node = slot;
+		for (int parent = up[node]; parent != NONE; parent = up[node]) {
+			if (left[parent] == node) {
+				if (items[parent] != null) {
+					return parent;
+				}
+				if (hasMaterialized(right[parent])) {
+					return firstMaterialized(right[parent]);
+				}
+			}
+			node = parent;
+		}
+		return NONE;
 	}
 
 	@Override
@@ -773,7 +817,9 @@ final class GridRowTree extends AbstractList<GridItem> implements GridRowIndex {
 	/* every row was shown: the visible rows of each subtree are its size */
 	private void makeVisibles() {
 		final int[] lane = new int[items.length];
-		System.arraycopy(sizes, 0, lane, 0, nextSlot);
+		for (int slot = 0; slot < nextSlot; slot++) {
+			lane[slot] = sizes[slot] & SIZE_MASK;
+		}
 		visibles = lane;
 	}
 
@@ -1019,7 +1065,9 @@ final class GridRowTree extends AbstractList<GridItem> implements GridRowIndex {
 
 	private void refresh(final int node) {
 		final int l = left[node], r = right[node];
-		sizes[node] = 1 + size(l) + size(r);
+		final int size = 1 + size(l) + size(r);
+		sizes[node] = items[node] != null || hasMaterialized(l) || hasMaterialized(r)
+				? size | MATERIALIZED : size;
 		if (visibles != null) {
 			visibles[node] = (isShown(node) ? 1 : 0) + visible(l) + visible(r);
 		}
@@ -1034,7 +1082,7 @@ final class GridRowTree extends AbstractList<GridItem> implements GridRowIndex {
 	}
 
 	private int size(final int node) {
-		return node == NONE ? 0 : sizes[node];
+		return node == NONE ? 0 : sizes[node] & SIZE_MASK;
 	}
 
 	/* the visible rows of a subtree: all of it while every row is shown */
@@ -1042,7 +1090,7 @@ final class GridRowTree extends AbstractList<GridItem> implements GridRowIndex {
 		if (node == NONE) {
 			return 0;
 		}
-		return visibles != null ? visibles[node] : sizes[node];
+		return visibles != null ? visibles[node] : size(node);
 	}
 
 	/* the extent of a subtree: its visible rows times the uniform extent while all shown rows have it */
@@ -1074,6 +1122,7 @@ final class GridRowTree extends AbstractList<GridItem> implements GridRowIndex {
 			weights[slot] = 0;
 		}
 		heights[slot] = 0;
+		sizes[slot] &= SIZE_MASK;
 		if (freeCount == free.length) {
 			free = Arrays.copyOf(free, Math.max(8, free.length * 2));
 		}
