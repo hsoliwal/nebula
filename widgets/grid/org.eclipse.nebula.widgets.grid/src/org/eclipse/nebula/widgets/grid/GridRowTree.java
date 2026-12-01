@@ -386,20 +386,57 @@ final class GridRowTree extends AbstractList<GridItem> implements GridRowIndex {
 	@Override
 	public void clear() {
 		settle();
-		int row = 0;
-		for (int slot = first(root); slot != NONE; slot = successor(slot)) {
-			if (items[slot] != null) {
-				items[slot].leftRowTree(row);
+		final int count = size();
+		// Each sparse pass visits at most one root-to-item path per materialized
+		// row (plus pruned child checks). Preserve the original dense path.
+		if (unread > 0 && 2L * (count - unread) * (height(root) + 1) < count) {
+			final int oldRoot = root;
+			detachMaterializedRows(oldRoot, 0);
+			root = NONE;
+			clearMaterializedReferences(oldRoot);
+		} else {
+			int row = 0;
+			for (int slot = first(root); slot != NONE; slot = successor(slot)) {
+				if (items[slot] != null) {
+					items[slot].leftRowTree(row);
+				}
+				row++;
 			}
-			row++;
+			root = NONE;
+			Arrays.fill(items, 0, nextSlot, null);
 		}
-		root = NONE;
-		Arrays.fill(items, 0, nextSlot, null);
 		forgetLanes();
 		unread = 0;
 		nextSlot = 0;
 		freeCount = 0;
 		modCount++;
+	}
+
+	// Retain the exact logical row and row-order detach sequence. Do not
+	// release any item references until every detach hook has returned.
+	private void detachMaterializedRows(final int node, final int from) {
+		if (!hasMaterialized(node)) {
+			return;
+		}
+		final int row = from + size(left[node]);
+		detachMaterializedRows(left[node], from);
+		final GridItem item = items[node];
+		if (item != null) {
+			item.leftRowTree(row);
+		}
+		detachMaterializedRows(right[node], row + 1);
+	}
+
+	// Only marked subtrees can retain item references. The old root is no
+	// longer published; all of its slots are about to become reusable.
+	private void clearMaterializedReferences(final int node) {
+		if (!hasMaterialized(node)) {
+			return;
+		}
+		clearMaterializedReferences(left[node]);
+		clearMaterializedReferences(right[node]);
+		items[node] = null;
+		sizes[node] &= SIZE_MASK;
 	}
 
 	/* no row is left: every lane made on demand goes, the answers are derived again */
