@@ -438,6 +438,57 @@ public class XViewerViewport_Test {
       assertSame("native row retains the caller element", roots[0], tree.getItem(0).getData());
    }
 
+   @Test
+   public void packedRootWalkMatchesNativeMaterializedItemsAndDistinctCount() throws Exception {
+      final int count = 4097;
+      XViewer viewer = viewer(SWT.VIRTUAL, count, 0);
+      Integer[] roots = Model.roots(count);
+      viewer.setInputXViewer(roots);
+      shell.open();
+      pump();
+      Tree tree = viewer.getTree();
+      XViewerViewportContentProvider bridge =
+            (XViewerViewportContentProvider) viewer.getContentProvider();
+      // Explicit API/native bridge requests across word boundaries and far-apart rows.
+      for (int index : new int[] {0, 31, 32, 63, 64, 127, 128, 2048, 4096}) {
+         bridge.updateElement(viewer.getInput(), index);
+         bridge.updateElement(viewer.getInput(), index);
+      }
+      java.lang.reflect.Method isMarked = XViewerViewportContentProvider.class
+            .getDeclaredMethod("isRootMaterialized", int.class); //$NON-NLS-1$
+      java.lang.reflect.Method next = XViewerViewportContentProvider.class
+            .getDeclaredMethod("nextMaterializedRoot", int.class, int.class); //$NON-NLS-1$
+      java.lang.reflect.Method collect = XViewer.class
+            .getDeclaredMethod("materializedRootItems"); //$NON-NLS-1$
+      isMarked.setAccessible(true);
+      next.setAccessible(true);
+      collect.setAccessible(true);
+      List<Integer> expected = new ArrayList<>();
+      for (int i = 0; i < count; i++) {
+         if (((Boolean) isMarked.invoke(bridge, Integer.valueOf(i))).booleanValue()) {
+            expected.add(Integer.valueOf(i));
+         }
+      }
+      assertEquals(expected.size(), bridge.getMaterializedRootCount());
+      int index = ((Integer) next.invoke(bridge, Integer.valueOf(0), Integer.valueOf(count))).intValue();
+      for (Integer marked : expected) {
+         assertEquals(marked.intValue(), index);
+         index = ((Integer) next.invoke(bridge, Integer.valueOf(index + 1), Integer.valueOf(count))).intValue();
+      }
+      assertEquals(-1, index);
+      int before = bridge.getMaterializedCount();
+      TreeItem[] actual = (TreeItem[]) collect.invoke(viewer);
+      assertEquals(expected.size(), actual.length);
+      for (int i = 0; i < actual.length; i++) {
+         int row = expected.get(i).intValue();
+         assertSame(tree.getItem(row), actual[i]);
+         assertSame(roots[row], actual[i].getData());
+      }
+      assertEquals("walking materialized roots must not materialize unread rows", before, //$NON-NLS-1$
+            bridge.getMaterializedCount());
+      assertEquals(expected.size(), bridge.getMaterializedRootCount());
+   }
+
    private static String state(XViewer viewer) {
       Tree tree = viewer.getTree();
       StringBuilder s = new StringBuilder();
