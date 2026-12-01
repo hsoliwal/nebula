@@ -1,6 +1,10 @@
 package org.eclipse.nebula.widgets.cdatetime;
 
+import java.time.Instant;
+import java.util.Calendar;
 import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
 
 import org.eclipse.nebula.cwt.test.AbstractVTestCase;
 import org.eclipse.nebula.cwt.v.VNative;
@@ -21,8 +25,14 @@ public class SpinnerTests extends AbstractVTestCase {
 	@Override
 	protected void setUp() throws Exception {
 		tester = new CdtTester(getShell(), CDT.BORDER | CDT.SPINNER);
+		tester.setLocale(Locale.US);
+		tester.setTimeZone(TimeZone.getTimeZone("UTC"));
+		tester.setPattern("MM/dd/yyyy");
+		// The default style rolls the selected field without carrying into the
+		// year. Keep the monotonic up/down test away from month boundaries and
+		// short-month clipping, independently of the date and locale of the run.
+		tester.setSelection(Date.from(Instant.parse("2026-06-15T12:00:00Z")));
 		recordForwardTraversal();
-		tester.setSelection(new Date());
 	}
 
 	/*
@@ -47,6 +57,7 @@ public class SpinnerTests extends AbstractVTestCase {
 		VNative<Spinner> spinner = tester.getSpinner();
 		assertNotNull(spinner);
 
+		syncExec(() -> assertEquals(Calendar.MONTH, tester.getCDateTime().getCalendarField()));
 		long original = tester.getSelection().getTime();
 		System.out.println(original);
 
@@ -70,6 +81,29 @@ public class SpinnerTests extends AbstractVTestCase {
 		System.out.println(time);
 
 		assertTrue(time < original);
+	}
+
+	/**
+	 * The default Spinner style wraps months within the same year. Exercise
+	 * both December/January crossings with native clicks and fixed instants,
+	 * separately from the interior-month monotonic selection assertions.
+	 */
+	public void testSpinnerMonthWrapSelection() throws Exception {
+		VNative<Spinner> spinner = tester.getSpinner();
+		assertNotNull(spinner);
+		Date december = Date.from(Instant.parse("2026-12-15T12:00:00Z"));
+		Date january = Date.from(Instant.parse("2026-01-15T12:00:00Z"));
+		tester.setSelection(december);
+		syncExec(() -> {
+			assertEquals(Calendar.MONTH, tester.getCDateTime().getCalendarField());
+			assertEquals(0, tester.getCDateTime().getStyle() & CDT.ADD_ON_ROLL);
+		});
+
+		clickNativeStepper(spinner, true);
+		assertEquals("December increments to January in the same year", january, tester.getSelection());
+
+		clickNativeStepper(spinner, false);
+		assertEquals("January decrements to December in the same year", december, tester.getSelection());
 	}
 
 	public void testSpinnerFieldNext() throws Exception {
