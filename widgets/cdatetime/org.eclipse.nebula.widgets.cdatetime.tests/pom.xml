@@ -35,6 +35,9 @@ Contributors:
 				<configuration>
 					<includes>
 						<include>**/*Tests.java</include>
+						<!-- CDateTime's own viewport (JUnit 4, like SimpleTraversalTests).
+						     Named singly: the module's other *Test classes are not vetted. -->
+						<include>**/CDateTimeViewportTest.java</include>
 					</includes>
 				</configuration>
 			</plugin>

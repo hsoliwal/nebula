@@ -35,7 +35,9 @@ import org.eclipse.swt.widgets.Listener;
  * once and the stock close follows. {@code setOpen(true)} on a hidden combo opens nothing. The picker is not refreshed
  * while the drop-down is closed (the next open builds a new picker from the model) or while the combo is hidden; a
  * SIMPLE combo whose refresh was held refreshes its picker once on the next Show, Resize, Paint or
- * {@code SWT.PartVisible}, so it shows what the stock one does.
+ * {@code SWT.PartVisible}, so it shows what the stock one does. On stock SWT the first paint after an ancestor is shown
+ * again is the only notice of the reveal: the refresh then runs in that paint before the picker is painted, so that
+ * this paint already shows the refreshed picker.
  * </p>
  * <p>
  * {@code -Dswt.widget.mode.CDateTime=original} (or the global {@code swt.widget.mode=original}) keeps the stock
@@ -69,7 +71,7 @@ final class CDateTimeViewport {
 		cdt.addListener(SWT.Show, listener);
 		cdt.addListener(SWT.Resize, listener);
 		// an ancestor shown again: SWT sends no Show to the child, but the first paint after the reveal arrives
-		cdt.addListener(SWT.Paint, listener);
+		addPaintListenerFirst();
 		cdt.addListener(SWT.Dispose, listener);
 		if (HideWatch.PART_HIDDEN >= 0) {
 			cdt.addListener(HideWatch.PART_HIDDEN, listener);
@@ -77,6 +79,24 @@ final class CDateTimeViewport {
 			ancestors = null;
 		} else {
 			ancestors = new HideWatch(listener);
+		}
+	}
+
+	/*
+	 * Adds the Paint listener ahead of the Paint listeners added before it: the panel of the combo (the cwt VPanel that
+	 * the BaseCombo constructor creates) paints the picker in a Paint listener of its own. A held refresh made on the
+	 * first paint after a reveal thus comes before the panel paints, and that one paint draws the refreshed picker, as
+	 * the stock CDateTime does: no stale picker first, and no second paint of the panel over the first. Only the order
+	 * changes; the earlier listeners stay registered, in their own order.
+	 */
+	private void addPaintListenerFirst() {
+		final Listener[] earlier = cdt.getListeners(SWT.Paint);
+		for (final Listener other : earlier) {
+			cdt.removeListener(SWT.Paint, other);
+		}
+		cdt.addListener(SWT.Paint, listener);
+		for (final Listener other : earlier) {
+			cdt.addListener(SWT.Paint, other);
 		}
 	}
 
