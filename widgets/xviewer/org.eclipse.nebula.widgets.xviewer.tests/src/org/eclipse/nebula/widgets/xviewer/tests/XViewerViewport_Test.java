@@ -489,6 +489,80 @@ public class XViewerViewport_Test {
       assertEquals(expected.size(), bridge.getMaterializedRootCount());
    }
 
+   /**
+    * A failed parent ordering leaves its deferred rows pending. When filling another
+    * parent later re-enters the first one, retiring earlier requests must not skip
+    * a subsequent request belonging to the still-active outer drain.
+    */
+   @Test
+   public void nestedDeferredDrainRetainsLaterNativeRequests() throws Exception {
+      XViewer viewer = viewer(SWT.VIRTUAL, 2, 3);
+      Integer[] roots = Model.roots(2);
+      viewer.setInputXViewer(roots);
+      shell.open();
+      pump();
+      Tree tree = viewer.getTree();
+      assertSame(roots[0], tree.getItem(0).getData());
+      assertSame(roots[1], tree.getItem(1).getData());
+      viewer.setChildCount(roots[0], 3);
+      viewer.setChildCount(roots[1], 3);
+      XViewerViewportContentProvider bridge =
+            (XViewerViewportContentProvider) viewer.getContentProvider();
+      Model model = (Model) bridge.getDelegate();
+      java.lang.reflect.Method invalidate =
+            XViewerViewportContentProvider.class.getDeclaredMethod("invalidate"); //$NON-NLS-1$
+      invalidate.setAccessible(true);
+      invalidate.invoke(bridge);
+
+      IllegalStateException rejected = new IllegalStateException("first B ordering rejected"); //$NON-NLS-1$
+      boolean[] failB = {true}, queuedA = {false}, nested = {false};
+      List<Integer> delivered = new ArrayList<>();
+      model.beforeChildren = parent -> {
+         if (roots[1].equals(parent) && failB[0]) {
+            failB[0] = false;
+            bridge.updateElement(roots[1], 0);
+            throw rejected;
+         }
+         if (roots[0].equals(parent) && !queuedA[0]) {
+            queuedA[0] = true;
+            bridge.updateElement(roots[0], 0);
+            bridge.updateElement(roots[0], 1);
+         }
+      };
+      try {
+         bridge.updateElement(roots[1], 2);
+         org.junit.Assert.fail("first ordering must fail"); //$NON-NLS-1$
+      } catch (IllegalStateException expected) {
+         assertSame(rejected, expected);
+      }
+      model.observedHasChildren = element -> {
+         if (element instanceof Integer && ((Integer) element).intValue() >= 2) {
+            Integer id = (Integer) element;
+            if (!delivered.contains(id)) {
+               delivered.add(id);
+            }
+            if (id.intValue() == 2 && !nested[0]) {
+               nested[0] = true;
+               bridge.updateElement(roots[1], 1);
+            }
+         }
+      };
+      try {
+         // Both roots stay collapsed. No event-loop pump can fill the missing row
+         // for us between the explicit calls and the assertion.
+         bridge.updateElement(roots[0], 2);
+         assertTrue("nested parent ordering ran", nested[0]); //$NON-NLS-1$
+         assertTrue("deferred B0 delivered: " + delivered, delivered.contains(Integer.valueOf(5))); //$NON-NLS-1$
+         assertTrue("immediate B1 delivered: " + delivered, delivered.contains(Integer.valueOf(6))); //$NON-NLS-1$
+         assertTrue("deferred A1 not lost after nested removal: " + delivered, //$NON-NLS-1$
+               delivered.contains(Integer.valueOf(3)));
+         assertTrue("immediate A2 delivered: " + delivered, delivered.contains(Integer.valueOf(4))); //$NON-NLS-1$
+      } finally {
+         model.beforeChildren = null;
+         model.observedHasChildren = null;
+      }
+   }
+
    private static String state(XViewer viewer) {
       Tree tree = viewer.getTree();
       StringBuilder s = new StringBuilder();
@@ -633,6 +707,8 @@ public class XViewerViewport_Test {
    static final class Model implements ITreeContentProvider {
       private final int roots;
       private final int kids;
+      java.util.function.Consumer<Object> beforeChildren;
+      java.util.function.Consumer<Object> observedHasChildren;
 
       Model(int roots, int kids) {
          this.roots = roots;
@@ -657,6 +733,9 @@ public class XViewerViewport_Test {
          if (!(parent instanceof Integer)) {
             return getElements(parent);
          }
+         if (beforeChildren != null) {
+            beforeChildren.accept(parent);
+         }
          int id = ((Integer) parent).intValue();
          if (id >= roots) {
             return new Object[0];
@@ -676,6 +755,9 @@ public class XViewerViewport_Test {
 
       @Override
       public boolean hasChildren(Object element) {
+         if (observedHasChildren != null) {
+            observedHasChildren.accept(element);
+         }
          return element instanceof Integer && ((Integer) element).intValue() < roots && kids > 0;
       }
    }
