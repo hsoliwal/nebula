@@ -10,7 +10,7 @@ import sys
 import xml.etree.ElementTree as ET
 import zipfile
 
-PIN = '5b210df8be08755c5fbd56ee9149127b38bcafb8'
+PIN = '391de133c40389efa0e08426ccef868a70df267a'
 GC_SOURCE = 'bundles/org.eclipse.swt/Eclipse SWT/gtk/org/eclipse/swt/graphics/GC.java'
 GC_SHA256 = 'c1eb9ec833f5ecfe52c3f0535b88f337d448d0bb9272171c5885d8b1bae6ca46'
 GC_CLASS = 'org/eclipse/swt/graphics/GC.class'
