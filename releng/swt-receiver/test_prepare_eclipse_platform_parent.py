@@ -71,12 +71,12 @@ class OriginalEclipseParentSourceTest(unittest.TestCase):
                 continue
             found.add(workflow.name)
             checkout = re.findall(
-                r"(?m)^\\s+repository:\\s*hsoliwal/eclipse\\.platform\\.swt\\s*"
-                r"\\n\\s+ref:\\s*([0-9a-f]{40})\\s*$", source)
+                r"(?m)^\s+repository:\s*hsoliwal/eclipse\.platform\.swt\s*"
+                r"\n\s+ref:\s*([0-9a-f]{40})\s*$", source)
             self.assertEqual([SWT_COMMIT], checkout,
                              f"{workflow.name}: SWT checkout must match canonical preparer")
             preflight = re.findall(
-                r'test\\s+"\\$\\(git -C \\.m3-swt rev-parse HEAD\\)"\\s*=\\s*"([0-9a-f]{40})"',
+                r'test\s+"\$\(git -C \.m3-swt rev-parse HEAD\)"\s*=\s*"([0-9a-f]{40})"',
                 source)
             if preflight:
                 self.assertEqual([SWT_COMMIT], preflight,
