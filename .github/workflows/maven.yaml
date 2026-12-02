@@ -183,6 +183,11 @@ jobs:
         printf '%s  %s\n' "121b6c26d986874391d26d114377e3beda91723b0d675146bdd194dbfe01e264" "$src" | sha256sum --check
         test "$(git -C .m3-swt rev-parse HEAD)" = "5b9f945558969e35bae12835282bc44762171f9d"
         test "$(git hash-object .m3-swt/pom.xml)" = "341c07d199041c55d89a99fcc93560074e425716"
+        # Verify both original GTK owners contain the EXACT composed reviewed edits.
+        # The POM/GC alone cannot witness the opt-in row visibility and cache behavior.
+        test "$(git hash-object '.m3-swt/bundles/org.eclipse.swt/Eclipse SWT/gtk/org/eclipse/swt/widgets/Table.java')" = '319d338e3855e8b8669cfdc61232f98795f185f5'
+        test "$(git hash-object '.m3-swt/tests/org.eclipse.swt.tests/JUnit Tests/org/eclipse/swt/tests/junit/Test_org_eclipse_swt_widgets_Table.java')" = 'ec430beb3f07289f717c45c6d60654b17dbfd5c9'
+        echo 'SWT_GTK_COMBINED_SOURCE_AND_JUNIT_GIT_BLOBS=PASS'
         test ! -e eclipse-platform-parent
         mkdir -p eclipse-platform-parent
         cp "$src" eclipse-platform-parent/pom.xml
