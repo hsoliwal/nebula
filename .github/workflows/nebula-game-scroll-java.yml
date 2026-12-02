@@ -1,0 +1,39 @@
+name: Nebula game-style scroll adapter (Java 21)
+on:
+  pull_request:
+    paths:
+      - 'widgets/drawnbrowser/org.eclipse.nebula.widgets.drawnbrowser/src/org/eclipse/nebula/widgets/drawnbrowser/DrawnBrowserGameScroller.java'
+      - 'widgets/drawnbrowser/org.eclipse.nebula.widgets.drawnbrowser.tests/src/org/eclipse/nebula/widgets/drawnbrowser/DrawnBrowserGameScrollerTest.java'
+      - 'tools/mobile-game-scroller-proof/**'
+      - '.github/workflows/nebula-game-scroll-java.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'widgets/drawnbrowser/org.eclipse.nebula.widgets.drawnbrowser/src/org/eclipse/nebula/widgets/drawnbrowser/DrawnBrowserGameScroller.java'
+      - 'widgets/drawnbrowser/org.eclipse.nebula.widgets.drawnbrowser.tests/src/org/eclipse/nebula/widgets/drawnbrowser/DrawnBrowserGameScrollerTest.java'
+      - 'tools/mobile-game-scroller-proof/**'
+      - '.github/workflows/nebula-game-scroll-java.yml'
+jobs:
+  portable-scroll-proof:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compile original adapter with minimal SWT/DrawnBrowser contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/nebula-game-scroll"
+          mkdir -p "$out"
+          javac --release 21 -Xlint:all -Werror -d "$out" \
+            widgets/drawnbrowser/org.eclipse.nebula.widgets.drawnbrowser/src/org/eclipse/nebula/widgets/drawnbrowser/DrawnBrowserGameScroller.java \
+            tools/mobile-game-scroller-proof/stubs/org/eclipse/swt/SWT.java \
+            tools/mobile-game-scroller-proof/stubs/org/eclipse/swt/widgets/Display.java \
+            tools/mobile-game-scroller-proof/stubs/org/eclipse/swt/widgets/Listener.java \
+            tools/mobile-game-scroller-proof/stubs/org/eclipse/swt/widgets/Event.java \
+            tools/mobile-game-scroller-proof/stubs/org/eclipse/nebula/widgets/drawnbrowser/DrawnBrowser.java \
+            tools/mobile-game-scroller-proof/src/org/eclipse/nebula/widgets/drawnbrowser/DrawnBrowserGameScrollerStandaloneProof.java
+          java -cp "$out" org.eclipse.nebula.widgets.drawnbrowser.DrawnBrowserGameScrollerStandaloneProof

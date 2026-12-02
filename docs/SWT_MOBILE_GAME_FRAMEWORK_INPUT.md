@@ -70,3 +70,33 @@ See upstream: libGDX (https://libgdx.com/), SDL3
 (https://bkaradzic.github.io/bgfx/), and Godot
 (https://godotengine.org/). The source of truth for SWT's optional gesture
 facade is the corresponding `hsoliwal/eclipse.platform.swt` review branch.
+
+## Implemented opt-in DrawnBrowser game-scroll bridge
+
+The original DrawnBrowser now has a separate, optional
+`DrawnBrowserGameScroller` sibling class. It changes no existing
+DrawnBrowser method or SWT event routing and compiles against *standard SWT*
+without a libGDX/SDL3 or experimental SWT-fork compile dependency.
+`pan(pixelDx,pixelDy)` forwards vertical gesture deltas through the existing
+`setScrollY` + retained Canvas.scroll damage owner; `transform(...)`
+forwards centroid movement only because DrawnBrowser currently has no
+public zoom/rotation API. Scale and rotation are intentionally **not**
+silently applied to HTML layout. The `fling(fingerVelocityY)` entrypoint
+starts bounded exponential motion on the existing SWT Display timer, using
+one retained Runnable; `cancel()` and `close()` stop the timer.
+Browser disposal stops the animation without disposing the browser from
+this adapter. Oversized deltas saturate before arithmetic to avoid overflow.
+
+A game host which has a verified SWT `GameViewportInput` may forward its
+`Listener.pan` and `Listener.transform` to this adapter, and call
+`fling` after the final pointer releases. A host using ordinary SWT
+`TouchListener` can instead feed pixel deltas directly. In both cases the
+widget and UI thread must own touch capture, focus/IME, event propagation,
+DPI conversion and cancellation on focus/device loss. Do not install
+two competing gesture handlers for the same pointer stream.
+
+The Nebula PR contains a real SWT-Display JUnit for page scrolling,
+animation and disposal; the portable CI compiles the exact adapter
+against minimal contract stubs and executes a deterministic non-native
+scroll test. Neither is a claim of native Android/iOS integration, SDL3
+rendering, GPU frame timing or accessibility qualification.
