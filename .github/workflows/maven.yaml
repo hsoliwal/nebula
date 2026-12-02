@@ -345,7 +345,7 @@ jobs:
         if [[ "${M3_RELEASE_VERIFICATION:-}" == "true" ]]; then
           release_flags=(-DskipTests=false -Dmaven.test.skip=false -Dmaven.test.failure.ignore=false)
         fi
-        sudo apt-get install -y xvfb x11-xserver-utils openbox wmctrl
+        sudo apt-get install -y xvfb x11-xserver-utils openbox wmctrl x11vnc
         # A real X11 window manager must deliver native Iconify/Deiconify; xvfb alone
         # supplies a display but does not provide window-management transitions.
         xvfb-run --auto-servernum bash -c '
@@ -367,13 +367,51 @@ jobs:
             echo "no native window manager registered on $DISPLAY" >&2
             exit 1
           fi
-          "$@"
+          # Real RFB service on the isolated Xvfb screen, never reachable remotely.
+          x11vnc -display "$DISPLAY" -localhost -nopw -rfbport 5917 -forever \
+            -shared -noxdamage -quiet >"${RUNNER_TEMP:-/tmp}/nebula-x11vnc.log" 2>&1 &
+          vnc_pid=$!
+          trap "kill $vnc_pid $wm_pid 2>/dev/null || true" EXIT
+          for attempt in $(seq 1 100); do
+            if (exec 3<>/dev/tcp/127.0.0.1/5917) 2>/dev/null; then break; fi
+            if ! kill -0 "$vnc_pid" 2>/dev/null; then
+              echo "loopback x11vnc exited before SWT acceptance" >&2
+              exit 1
+            fi
+            sleep 0.1
+          done
+          if ! (exec 3<>/dev/tcp/127.0.0.1/5917) 2>/dev/null; then
+            echo "loopback x11vnc port 5917 not ready" >&2
+            exit 1
+          fi
+          NEBULA_RFB_REAL_SERVER_PORT=5917 "$@"
         ' nebula-wm bash releng/swt-receiver/retry-transient-maven-503.sh mvn -V -B -U --fail-at-end clean verify "${release_flags[@]}" \
           -Dtycho.localArtifacts=ignore \
           -Dnebula.grid.viewport.screenshots.screen=true \
           "-Dnebula.swt.gc.sha256=${M3_SWT_GC_SHA256:?missing SWT GC digest}" \
           "-Dtarget-platform-platform=${M3_SWT_PLATFORM:?missing SWT platform}" \
           "-Dm3.test.pixels.dir=${RUNNER_TEMP:?missing runner temp}/nebula-widget-pixels"
+    - name: Require real x11vnc native SWT framebuffer JUnit4 proof
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        from pathlib import Path
+        from xml.etree import ElementTree as ET
+        root = Path('widgets/vnc/org.eclipse.nebula.widgets.vnc.tests/target/surefire-reports')
+        reports = sorted(root.glob('TEST-*RfbRealServerTest*.xml'))
+        assert len(reports) == 1, f'RFB_REAL_SERVER_HOLD expected one original JUnit report, got {reports!r}'
+        suite = ET.parse(reports[0]).getroot()
+        cases = [case for case in suite.iter('testcase')
+                 if case.attrib.get('name') == 'realX11ServerDeliversNativeWindowPixels']
+        assert len(cases) == 1, 'RFB_REAL_SERVER_HOLD original live-server method not executed exactly once'
+        assert int(suite.attrib.get('tests', '0')) >= 1, 'RFB_REAL_SERVER_HOLD empty test suite'
+        assert not any(int(suite.attrib.get(k, 0)) for k in ('failures', 'errors', 'skipped')), \
+            'RFB_REAL_SERVER_HOLD live-server JUnit failed/errored/skipped'
+        assert not any(child.tag in ('failure', 'error', 'skipped') for child in cases[0]), \
+            'RFB_REAL_SERVER_HOLD original live-server method did not pass'
+        print('NEBULA_RFB_REAL_SERVER_NATIVE_PASS tests=1 nonpass=0')
+        PY
     # Index exact original Tycho/JUnit XML when the reactor reports native
     # failures. This cannot make a failed Build All Widgets step succeed.
     - name: Index native JUnit failures without changing the Maven verdict
