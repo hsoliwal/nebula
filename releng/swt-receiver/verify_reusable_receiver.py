@@ -19,7 +19,7 @@ from zipfile import ZipFile
 
 # Must equal PIN/GC_SHA256, the jar version and the composite children written by
 # prepare_swt_receiver.py, which produces the receipt verified here.
-PIN = "5b210df8be08755c5fbd56ee9149127b38bcafb8"
+PIN = "5b9f945558969e35bae12835282bc44762171f9d"
 GC_SOURCE_SHA256 = "c1eb9ec833f5ecfe52c3f0535b88f337d448d0bb9272171c5885d8b1bae6ca46"
 SWT_BUNDLE_SUFFIX = "-3.138.0-SNAPSHOT.jar"
 PLATFORM_IBUILD = "https://download.eclipse.org/eclipse/updates/4.42-I-builds/I20261112-2300/"

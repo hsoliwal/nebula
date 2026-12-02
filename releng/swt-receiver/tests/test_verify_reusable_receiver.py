@@ -20,7 +20,7 @@ spec.loader.exec_module(reuse)
 
 # Independent source-bound expectations: a verifier edit cannot silently update
 # both sides of this fixture. The unchanged prepare owner is checked below.
-EXPECTED_PIN = "5b210df8be08755c5fbd56ee9149127b38bcafb8"
+EXPECTED_PIN = "5b9f945558969e35bae12835282bc44762171f9d"
 EXPECTED_GC = "c1eb9ec833f5ecfe52c3f0535b88f337d448d0bb9272171c5885d8b1bae6ca46"
 EXPECTED_VERSION = "3.138.0-SNAPSHOT"
 EXPECTED_UPDATES = (
@@ -29,7 +29,7 @@ EXPECTED_UPDATES = (
 )
 OLD_PIN = "b2bb8e8245fc438c323cfcb4f40df68f9971fe1d"
 OLD_GC = "51ccf2acd0c803258f1c9cee09f42f6806bd05eddae8cd176e9178414768c8c9"
-EXPECTED_CACHE = "nebula-swt3.138-gtk3-5b210df8-20261130-v1"
+EXPECTED_CACHE = "nebula-swt3.138-gtk3-5b9f9455-20261202-combined-v1"
 PLATFORMS = (
     "cocoa.macosx.aarch64", "cocoa.macosx.x86_64", "gtk.linux.aarch64",
     "gtk.linux.ppc64le", "gtk.linux.riscv64", "win32.win32.aarch64",
