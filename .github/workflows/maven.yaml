@@ -285,6 +285,7 @@ jobs:
         tests = failed = skipped = 0
         required_classes = {
             'DrawnBrowserFormPositionTest',
+            'DrawnBrowserGameScrollerTest',
             'DrawnBrowserStackingCompositionTest',
             'HtmlControlLayoutTest',
             'HtmlControlStylesTest',
@@ -298,6 +299,7 @@ jobs:
             'fixedDescendantDoesNotMoveWithAnUnrelatedHiddenPanelScroll',
         }
         required_auto = {
+            ('DrawnBrowserGameScrollerTest', 'gamePanUsesExistingPixelScrollModelAndDisposalCancelsFling'),
             ('HtmlStylesTest', 'overflowScrollModesDoNotAliasTheMaskOrInherit'),
             ('HtmlPositionedGeometryTest', 'hiddenProgrammaticScrollPreservesTheParentBorderButClipRefusesScroll'),
             ('HtmlPositionedGeometryTest', 'autoAndScrollPanelsConsumeWheelWithoutMovingRoot'),
@@ -332,8 +334,8 @@ jobs:
               f'missing_classes={missing_classes} missing_hidden={missing_hidden} '
               f'missing_auto={missing_auto} chrome_test_seen={seen_chrome}')
         if tests < 399 or failed or skipped or missing_classes or missing_hidden or missing_auto or not seen_chrome:
-            sys.exit('FAIL: require >=399 real native cases, five native classes, five hidden tests, '
-                     'five auto/scroll tests, GTK scrollbar chrome regression, zero failed/skipped')
+            sys.exit('FAIL: require >=399 real native cases, six native classes, five hidden tests, '
+                     'six auto/scroll tests, GTK scrollbar chrome regression, zero failed/skipped')
         PY
     - name: Build All Widgets
       shell: bash
