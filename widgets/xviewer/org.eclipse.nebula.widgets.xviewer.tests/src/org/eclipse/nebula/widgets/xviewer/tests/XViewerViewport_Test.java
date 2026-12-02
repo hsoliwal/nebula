@@ -596,6 +596,88 @@ public class XViewerViewport_Test {
       tree.dispose();
    }
 
+   @Test
+   public void cachedOrderRetriesUnvisitedDeferredRowsAfterReplacementFailure() throws Exception {
+      assertCachedOrderRetry(false);
+      assertCachedOrderRetry(true);
+   }
+
+   private void assertCachedOrderRetry(boolean filtered) throws Exception {
+      ReplacementObservedViewer viewer = (ReplacementObservedViewer) viewer(SWT.VIRTUAL, 2, 3, true);
+      viewer.setComparator(null);
+      viewer.resetFilters();
+      if (filtered) {
+         viewer.addFilter(new ViewerFilter() {
+            @Override
+            public boolean select(Viewer changed, Object parent, Object element) {
+               return true;
+            }
+         });
+      }
+      Integer[] roots = Model.roots(2);
+      viewer.setInputXViewer(roots);
+      Tree tree = viewer.getTree();
+      XViewerViewportContentProvider bridge =
+            (XViewerViewportContentProvider) viewer.getContentProvider();
+      assertEquals(2, tree.getItemCount());
+      bridge.updateElement(viewer.getInput(), 0);
+      TreeItem rootA = tree.getItem(0);
+      assertSame(roots[0], rootA.getData());
+      viewer.setChildCount(roots[0], 3);
+      assertEquals(3, rootA.getItemCount());
+      assertTrue(!rootA.getExpanded());
+      Model model = (Model) bridge.getDelegate();
+      java.lang.reflect.Method invalidate =
+            XViewerViewportContentProvider.class.getDeclaredMethod("invalidate"); //$NON-NLS-1$
+      invalidate.setAccessible(true);
+      invalidate.invoke(bridge);
+
+      IllegalStateException rejected = new IllegalStateException("first replacement rejected"); //$NON-NLS-1$
+      int[] orderings = {0};
+      boolean[] rejectFirst = {true};
+      List<Integer> delivered = new ArrayList<>();
+      model.beforeChildren = parent -> {
+         if (roots[0].equals(parent) && ++orderings[0] == 1) {
+            bridge.updateElement(roots[0], 0);
+            bridge.updateElement(roots[0], 1);
+         }
+      };
+      viewer.beforeReplace = element -> {
+         if (element instanceof Integer) {
+            Integer id = (Integer) element;
+            if (id.intValue() == 2 && rejectFirst[0]) {
+               rejectFirst[0] = false;
+               throw rejected;
+            }
+            if (id.intValue() >= 2 && !delivered.contains(id)) {
+               delivered.add(id);
+            }
+         }
+      };
+      try {
+         try {
+            bridge.updateElement(roots[0], 2);
+            org.junit.Assert.fail("first replacement must fail"); //$NON-NLS-1$
+         } catch (IllegalStateException expected) {
+            assertSame(rejected, expected);
+         }
+         assertTrue("failed drain did not deliver later rows", delivered.isEmpty()); //$NON-NLS-1$
+         assertEquals(1, orderings[0]);
+         // No invalidation, refresh or event pump: the cached order must resume
+         // the retained A1 before the new A2, without reordering the model.
+         bridge.updateElement(roots[0], 2);
+         assertEquals("cached-order retry (filtered=" + filtered + ")", //$NON-NLS-1$ //$NON-NLS-2$
+               List.of(Integer.valueOf(3), Integer.valueOf(4)), delivered);
+         assertEquals("retry must not reorder the parent", 1, orderings[0]); //$NON-NLS-1$
+      } finally {
+         model.beforeChildren = null;
+         viewer.beforeReplace = null;
+      }
+      assertSame(Integer.valueOf(3), rootA.getItem(1).getData());
+      assertSame(Integer.valueOf(4), rootA.getItem(2).getData());
+      tree.dispose();
+   }
+
    private static String state(XViewer viewer) {
       Tree tree = viewer.getTree();
       StringBuilder s = new StringBuilder();
