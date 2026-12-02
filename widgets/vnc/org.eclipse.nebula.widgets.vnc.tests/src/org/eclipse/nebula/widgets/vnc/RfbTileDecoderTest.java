@@ -193,6 +193,142 @@ public class RfbTileDecoderTest {
         assertArrayEquals(original, frame);
     }
 
+    @Test public void rreSolidBackgroundWithoutSubrectsPreservesGutters() throws Exception {
+        final int stride = 24, width = 20, height = 10;
+        int[] frame = new int[stride * 12];
+        Arrays.fill(frame, 0x778899);
+        byte[] stream = bytes(out -> {
+            out.writeInt(0);
+            pixel(out, 0x112233);
+        });
+        try (RfbTileDecoder decoder = new RfbTileDecoder()) {
+            decoder.decodeRre(in(stream), frame, stride, 2, 1, width, height);
+        }
+        for (int row = 0; row < 12; row++) {
+            for (int col = 0; col < stride; col++) {
+                int expected = row >= 1 && row < 11 && col >= 2 && col < 22
+                        ? 0x112233 : 0x778899;
+                assertEquals("solid RRE background and gutter", expected, frame[row * stride + col]);
+            }
+        }
+    }
+
+    @Test public void rreSparseOverlapsRetainSourceOrderAndStridedGutters() throws Exception {
+        final int stride = 10;
+        int[] frame = new int[stride * 7];
+        int[] expected = new int[frame.length];
+        Arrays.fill(frame, 0x334455);
+        Arrays.fill(expected, 0x334455);
+        byte[] stream = bytes(out -> {
+            out.writeInt(2);
+            pixel(out, 0x102030);
+            pixel(out, 0xabcdef);
+            out.writeShort(1); out.writeShort(1);
+            out.writeShort(3); out.writeShort(2);
+            pixel(out, 0x445566);
+            out.writeShort(2); out.writeShort(1);
+            out.writeShort(3); out.writeShort(2);
+        });
+        for (int row = 1; row < 5; row++) {
+            Arrays.fill(expected, row * stride + 2, row * stride + 8, 0x102030);
+        }
+        for (int row = 2; row < 4; row++) {
+            Arrays.fill(expected, row * stride + 3, row * stride + 6, 0xabcdef);
+            Arrays.fill(expected, row * stride + 4, row * stride + 7, 0x445566);
+        }
+        try (RfbTileDecoder decoder = new RfbTileDecoder()) {
+            decoder.decodeRre(in(stream), frame, stride, 2, 1, 6, 4);
+        }
+        assertArrayEquals(expected, frame);
+    }
+
+    @Test public void rreSparseLateInvalidAndTruncatedStreamsKeepCallerPixels() throws Exception {
+        int[] frame = new int[12 * 12];
+        Arrays.fill(frame, 0x778899);
+        int[] original = frame.clone();
+        byte[] invalid = bytes(out -> {
+            out.writeInt(2);
+            pixel(out, 0x112233);
+            pixel(out, 0x445566);
+            out.writeShort(0); out.writeShort(0); out.writeShort(1); out.writeShort(1);
+            pixel(out, 0x778811);
+            out.writeShort(9); out.writeShort(0); out.writeShort(2); out.writeShort(1);
+        });
+        byte[] truncated = bytes(out -> {
+            out.writeInt(2);
+            pixel(out, 0x112233);
+            pixel(out, 0x445566);
+            out.writeShort(0); out.writeShort(0); out.writeShort(1); out.writeShort(1);
+            pixel(out, 0x778811);
+            out.writeShort(0); // missing y, width and height
+        });
+        try (RfbTileDecoder decoder = new RfbTileDecoder()) {
+            assertThrows(IOException.class,
+                    () -> decoder.decodeRre(in(invalid), frame, 12, 1, 1, 10, 10));
+            assertArrayEquals(original, frame);
+            assertThrows(IOException.class,
+                    () -> decoder.decodeRre(in(truncated), frame, 12, 1, 1, 10, 10));
+            assertArrayEquals(original, frame);
+        }
+    }
+
+    @Test public void rreSparseAndDensePathsMatchSeededReference() throws Exception {
+        Random random = new Random(0x61432026);
+        try (RfbTileDecoder decoder = new RfbTileDecoder()) {
+            for (int iteration = 0; iteration < 256; iteration++) {
+                int width = 1 + random.nextInt(24);
+                int height = 1 + random.nextInt(18);
+                if (iteration % 4 == 3) {
+                    width = 1 + random.nextInt(5);
+                    height = 1 + random.nextInt(5);
+                }
+                int count = switch (iteration % 4) {
+                    case 0 -> 0;
+                    case 1 -> 1;
+                    case 2 -> Math.max(1, Math.min(12, width * height / 6));
+                    default -> Math.max(1, width * height / 3 + 1);
+                };
+                int stride = width + 5;
+                int[] frame = new int[stride * (height + 3)];
+                int[] expected = new int[frame.length];
+                Arrays.fill(frame, 0x778899);
+                Arrays.fill(expected, 0x778899);
+                int[] commands = new int[count * 5];
+                for (int j = 0; j < count; j++) {
+                    int off = j * 5;
+                    commands[off] = random.nextInt(0x1000000);
+                    commands[off + 1] = random.nextInt(width);
+                    commands[off + 2] = random.nextInt(height);
+                    commands[off + 3] = 1 + random.nextInt(width - commands[off + 1]);
+                    commands[off + 4] = 1 + random.nextInt(height - commands[off + 2]);
+                }
+                int background = random.nextInt(0x1000000);
+                byte[] stream = bytes(out -> {
+                    out.writeInt(commands.length / 5);
+                    pixel(out, background);
+                    for (int off = 0; off < commands.length; off += 5) {
+                        pixel(out, commands[off]);
+                        out.writeShort(commands[off + 1]);
+                        out.writeShort(commands[off + 2]);
+                        out.writeShort(commands[off + 3]);
+                        out.writeShort(commands[off + 4]);
+                    }
+                });
+                for (int row = 1; row <= height; row++) {
+                    Arrays.fill(expected, row * stride + 2, row * stride + 2 + width, background);
+                }
+                for (int off = 0; off < commands.length; off += 5) {
+                    for (int row = 0; row < commands[off + 4]; row++) {
+                        int start = (1 + commands[off + 2] + row) * stride + 2 + commands[off + 1];
+                        Arrays.fill(expected, start, start + commands[off + 3], commands[off]);
+                    }
+                }
+                decoder.decodeRre(in(stream), frame, stride, 2, 1, width, height);
+                assertArrayEquals("RRE reference trial " + iteration, expected, frame);
+            }
+        }
+    }
+
     private interface Write { void accept(DataOutputStream out) throws IOException; }
     private static byte[] bytes(Write writer) throws IOException {
         ByteArrayOutputStream b = new ByteArrayOutputStream();

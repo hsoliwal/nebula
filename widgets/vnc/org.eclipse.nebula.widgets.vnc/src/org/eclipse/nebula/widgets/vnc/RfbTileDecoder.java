@@ -97,9 +97,21 @@ final class RfbTileDecoder implements AutoCloseable {
         if (number > MAX_PIXELS) {
             throw new IOException("Excessive RRE subrectangles: " + number);
         }
-        int[] patch = new int[w * h];
-        fill(patch, w, 0, 0, w, h, readPixel(wire));
-        for (long i = 0; i < number; i++) {
+        int background = readPixel(wire);
+        if (number == 0) {
+            // All RRE bytes are consumed; no 64-MiB-class pixel patch is needed.
+            fill(framebuffer, stride, x, y, w, h, background);
+            return;
+        }
+        // Use the smaller of primitive subrect commands and the full pixel patch.
+        // Five ints per subrect represent colour, x, y, width and height.
+        boolean sparse = 5L * number <= (long) w * h;
+        int[] commands = sparse ? new int[(int) number * 5] : null;
+        int[] patch = sparse ? null : new int[w * h];
+        if (!sparse) {
+            fill(patch, w, 0, 0, w, h, background);
+        }
+        for (int i = 0; i < (int) number; i++) {
             int pixel = readPixel(wire);
             int sx = wire.readUnsignedShort();
             int sy = wire.readUnsignedShort();
@@ -108,9 +120,27 @@ final class RfbTileDecoder implements AutoCloseable {
             if (sw == 0 || sh == 0 || (long) sx + sw > w || (long) sy + sh > h) {
                 throw new IOException("RRE subrectangle extends outside parent rectangle");
             }
-            fill(patch, w, sx, sy, sw, sh, pixel);
+            if (sparse) {
+                int offset = i * 5;
+                commands[offset] = pixel;
+                commands[offset + 1] = sx;
+                commands[offset + 2] = sy;
+                commands[offset + 3] = sw;
+                commands[offset + 4] = sh;
+            } else {
+                fill(patch, w, sx, sy, sw, sh, pixel);
+            }
         }
-        commitRectangle(framebuffer, stride, x, y, w, h, patch);
+        if (sparse) {
+            // The stream was fully validated before touching any caller pixels.
+            fill(framebuffer, stride, x, y, w, h, background);
+            for (int offset = 0; offset < commands.length; offset += 5) {
+                fill(framebuffer, stride, x + commands[offset + 1], y + commands[offset + 2],
+                        commands[offset + 3], commands[offset + 4], commands[offset]);
+            }
+        } else {
+            commitRectangle(framebuffer, stride, x, y, w, h, patch);
+        }
     }
 
     private void inflateAll(ByteArrayOutputStream output, long expandedLimit) throws IOException {

@@ -145,6 +145,10 @@ jobs:
           if required_tight_palette - methods.get('RfbAdvancedEncodingsTest', set()):
               raise SystemExit('RFB_WIRE_HOLD missing Tight palette atomicity methods: '
                                + str(sorted(required_tight_palette - methods.get('RfbAdvancedEncodingsTest', set()))))
+          required_nosymbol = {'streamNoSymbolIsRejectedWithoutWritingKeyboardPacket'}
+          if required_nosymbol - methods.get('RfbProtocolTest', set()):
+              raise SystemExit('RFB_WIRE_HOLD missing X11 NoSymbol regression: '
+                               +str(sorted(required_nosymbol - methods.get('RfbProtocolTest', set()))))
           mandatory = {
               'RfbClientAdvancedTest': {'tlsDoesNotDowngradeToPlaintext'},
               'RfbCursorDecoderTest': {'truncatedRichAndXCursorPayloadsFailClosed'},
@@ -157,8 +161,8 @@ jobs:
               if required - methods.get(suite, set()):
                   raise SystemExit('RFB_WIRE_HOLD missing mandatory '+suite+' methods: '
                                    +str(sorted(required - methods.get(suite,set()))))
-          if (min(found.values()) < 1 or sum(found.values()) < 100
-                  or found['RfbProtocolTest'] < 7 or found['RfbTileDecoderTest'] < 10
+          if (min(found.values()) < 1 or sum(found.values()) < 101
+                  or found['RfbProtocolTest'] < 8 or found['RfbTileDecoderTest'] < 10
                   or found['RfbTightDecoderTest'] < 8
                   or found['RfbAdvancedEncodingsTest'] < 16
                   or found['RfbClientAdvancedTest'] < 8
