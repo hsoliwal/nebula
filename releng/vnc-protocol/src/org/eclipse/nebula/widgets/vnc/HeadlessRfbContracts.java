@@ -312,8 +312,9 @@ public final class HeadlessRfbContracts {
         server.writeInt(0); // empty desktop name
 
         ByteArrayOutputStream outbound = new ByteArrayOutputStream();
-        try (RfbClient client = RfbClient.open(
-                new ByteArrayInputStream(serverBytes.toByteArray()), outbound, true)) {
+        RfbClient client = RfbClient.open(
+                new ByteArrayInputStream(serverBytes.toByteArray()), outbound, true);
+        try {
             int before = outbound.size();
             boolean rejected = false;
             try {
@@ -345,15 +346,16 @@ public final class HeadlessRfbContracts {
                             && events.available() == 0,
                     "Valid key release wire packet changed");
 
+        } finally {
             client.close();
-            boolean closed = false;
-            try {
-                client.sendKey(true, 0);
-            } catch (IOException expected) {
-                closed = true;
-            }
-            check(closed, "Closed stream must preserve IOException precedence");
         }
+        boolean closed = false;
+        try {
+            client.sendKey(true, 0);
+        } catch (IOException expected) {
+            closed = true;
+        }
+        check(closed, "Closed stream must preserve IOException precedence");
     }
 
     private static DataInputStream input(byte[] bytes) {
