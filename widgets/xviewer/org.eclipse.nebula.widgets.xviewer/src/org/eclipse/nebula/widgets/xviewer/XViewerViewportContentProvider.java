@@ -63,6 +63,8 @@ public final class XViewerViewportContentProvider implements ILazyTreeContentPro
    private int[] deferredIndexes = new int[0];
    private int deferredSize;
    private int deferredDrainDepth;
+   /** Active drain parents, bounded by callback nesting rather than queued row count. */
+   private Object[] deferredDrainParents = EMPTY;
    private int[] materializedRoots = new int[0];
    private int materializedRootCount;
    private int materializedCount;
@@ -304,7 +306,21 @@ public final class XViewerViewportContentProvider implements ILazyTreeContentPro
       if (deferredSize == 0) {
          return;
       }
-      deferredDrainDepth++;
+      // A cached order may be requested again from inside its own callback.
+      // Let the active drain retain its cursor and encounter order.
+      for (int i = 0; i < deferredDrainDepth; i++) {
+         Object active = deferredDrainParents[i];
+         if (active == parent || active.equals(parent)) {
+            return;
+         }
+      }
+      if (deferredDrainDepth == deferredDrainParents.length) {
+         int required = Math.addExact(deferredDrainDepth, 1);
+         int capacity = (int) Math.min(Integer.MAX_VALUE,
+               Math.max(required, Math.max(4L, 2L * deferredDrainDepth)));
+         deferredDrainParents = Arrays.copyOf(deferredDrainParents, capacity);
+      }
+      deferredDrainParents[deferredDrainDepth++] = parent;
       try {
          for (int i = 0; i < deferredSize; i++) {
             Object waiting = deferredParents[i];
@@ -317,7 +333,8 @@ public final class XViewerViewportContentProvider implements ILazyTreeContentPro
             }
          }
       } finally {
-         if (--deferredDrainDepth == 0) {
+         deferredDrainParents[--deferredDrainDepth] = null;
+         if (deferredDrainDepth == 0) {
             compactDeferred();
          }
       }
@@ -386,8 +403,11 @@ public final class XViewerViewportContentProvider implements ILazyTreeContentPro
          }
          cachedReferences += cached.length;
          evictColdest();
-         fillDeferred(parent);
       }
+      // A replacement failure can leave later requests pending even though
+      // this parent's sorted order is already cached. Retry those requests on
+      // the next lookup, not just after another structural ordering.
+      fillDeferred(parent);
       return cached;
    }
 }
