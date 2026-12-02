@@ -2,10 +2,11 @@
 """Offline refusal and idempotence tests for source-pinned Eclipse parent POM."""
 import tempfile
 import unittest
+import re
 from pathlib import Path
 
 from prepare_eclipse_platform_parent import (
-    validate_parent, validate_receiver, publish
+    SWT_COMMIT, validate_parent, validate_receiver, publish
 )
 
 NS = 'xmlns="http://maven.apache.org/POM/4.0.0"'
@@ -45,6 +46,43 @@ class OriginalEclipseParentSourceTest(unittest.TestCase):
             with self.subTest(new=new):
                 with self.assertRaises(ValueError):
                     validate_receiver(SWT.replace(old, new, 1))
+
+    def test_all_parent_preparer_workflows_share_exact_swt_source_pin(self):
+        """Refuse a mixed SWT source identity before an expensive native build.
+
+        Every workflow that calls the shared parent preparer must check out the
+        same immutable SWT commit expected by prepare(). This automatically
+        includes new workflows; it does not constrain independent workflows
+        that do not invoke the preparer.
+        """
+        workflow_dir = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+        self.assertTrue(workflow_dir.is_dir(), "Nebula workflow directory missing")
+        expected_callers = {
+            "maven.yaml",
+            "codeql.yml",
+            "terminal-vnc-contracts.yml",
+            "cdatetime-native-spinner.yml",
+        }
+        found = set()
+        for workflow in sorted((*workflow_dir.glob("*.yml"), *workflow_dir.glob("*.yaml"))):
+            source = workflow.read_text(encoding="utf-8")
+            if ("releng/swt-receiver/prepare_eclipse_platform_parent.py "
+                    ".m3-eclipse-releng .m3-swt") not in source:
+                continue
+            found.add(workflow.name)
+            checkout = re.findall(
+                r"(?m)^\\s+repository:\\s*hsoliwal/eclipse\\.platform\\.swt\\s*"
+                r"\\n\\s+ref:\\s*([0-9a-f]{40})\\s*$", source)
+            self.assertEqual([SWT_COMMIT], checkout,
+                             f"{workflow.name}: SWT checkout must match canonical preparer")
+            preflight = re.findall(
+                r'test\\s+"\\$\\(git -C \\.m3-swt rev-parse HEAD\\)"\\s*=\\s*"([0-9a-f]{40})"',
+                source)
+            if preflight:
+                self.assertEqual([SWT_COMMIT], preflight,
+                                 f"{workflow.name}: source preflight must match checkout")
+        self.assertTrue(expected_callers <= found,
+                        f"Known SWT parent-preparer callers absent: {sorted(expected_callers - found)}")
 
     def test_publication_is_idempotent_and_never_overwrites(self):
         with tempfile.TemporaryDirectory() as root:
