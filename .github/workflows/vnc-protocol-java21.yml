@@ -25,9 +25,14 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - uses: stCarolas/setup-maven@07fbbe97d97ef44336b7382563d66743297e442f
-        with:
-          maven-version: 3.9.11
+      # Standalone compiler/Surefire does not use Tycho or the native reactor.
+      # Avoid another Maven Central distribution request that can return HTTP 429.
+      - name: Qualify preinstalled Maven for independent Java21 RFB JUnit4
+        shell: bash
+        run: |
+          set -euo pipefail
+          mvn -version | tee "$RUNNER_TEMP/vnc-wire-maven-version.txt"
+          grep -Eq '^Apache Maven 3[.](9|10)[.]' "$RUNNER_TEMP/vnc-wire-maven-version.txt"
       - name: Execute all sixteen original RFB Java21 headless JUnit4 suites
         shell: bash
         run: |
