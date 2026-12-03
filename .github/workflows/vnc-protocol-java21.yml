@@ -6,6 +6,10 @@ on:
     branches: [ "master" ]
     paths:
       - 'widgets/vnc/**'
+      # Full SWT/native wiring changes must requalify original 107-case RFB semantics.
+      - '.github/workflows/maven.yaml'
+      - 'releng/org.eclipse.nebula.nebula-parent/pom.xml'
+      - 'widgets/compositetable/**'
       - '.github/workflows/vnc-protocol-java21.yml'
   workflow_dispatch:
 permissions:
