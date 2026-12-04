@@ -63,4 +63,4 @@ jobs:
             releng/vnc-protocol/src/org/eclipse/nebula/widgets/vnc/HeadlessRfbContracts.java
           java -Xmx128m -cp "$dest" \
             org.eclipse.nebula.widgets.vnc.HeadlessRfbContracts | tee .nebula-rfb-headless-result.txt
-          grep -Fx 'NEBULA_RFB_HEADLESS=PASSED 8' .nebula-rfb-headless-result.txt
+          grep -Fx 'NEBULA_RFB_HEADLESS=PASSED 9' .nebula-rfb-headless-result.txt
