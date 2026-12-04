@@ -37,8 +37,9 @@ public final class HeadlessRfbContracts {
         boundedAtomicQueue();
         legacyVncResponse();
         inputEventsOverLoopback();
+        streamNoSymbolWireContract();
         hextileTileStatesAndRawFlags();
-        System.out.println("NEBULA_RFB_HEADLESS=PASSED 8");
+        System.out.println("NEBULA_RFB_HEADLESS=PASSED 9");
     }
 
     private static void tightFourKDesktopAsLegalRects() throws IOException {
@@ -295,6 +296,66 @@ public final class HeadlessRfbContracts {
                 peerPool.shutdownNow();
             }
         }
+    }
+
+    /** Validate caller-owned stream NoSymbol semantics on the actual Java 21 RFB client. */
+    private static void streamNoSymbolWireContract() throws IOException {
+        ByteArrayOutputStream serverBytes = new ByteArrayOutputStream();
+        DataOutputStream server = new DataOutputStream(serverBytes);
+        server.write("RFB 003.008\n".getBytes(StandardCharsets.US_ASCII));
+        server.writeByte(1); // one offered security type
+        server.writeByte(1); // explicitly approved None
+        server.writeInt(0); // SecurityResult OK
+        server.writeShort(2); // framebuffer width
+        server.writeShort(1); // framebuffer height
+        server.write(new byte[16]); // server pixel format
+        server.writeInt(0); // empty desktop name
+
+        ByteArrayOutputStream outbound = new ByteArrayOutputStream();
+        RfbClient client = RfbClient.open(
+                new ByteArrayInputStream(serverBytes.toByteArray()), outbound, true);
+        try {
+            int before = outbound.size();
+            boolean rejected = false;
+            try {
+                client.sendKey(true, 0);
+            } catch (IllegalArgumentException expected) {
+                rejected = true;
+            }
+            check(rejected, "NoSymbol key press must be refused");
+            rejected = false;
+            try {
+                client.sendKey(false, 0);
+            } catch (IllegalArgumentException expected) {
+                rejected = true;
+            }
+            check(rejected && outbound.size() == before,
+                    "NoSymbol key release must be refused without writing bytes");
+
+            client.sendKey(true, 0x41);
+            client.sendKey(false, 0x41);
+            byte[] sent = outbound.toByteArray();
+            check(sent.length == before + 16, "Valid key down/up wire length must be 16 bytes");
+            DataInputStream events = new DataInputStream(
+                    new ByteArrayInputStream(sent, before, 16));
+            check(events.readUnsignedByte() == 4 && events.readUnsignedByte() == 1
+                            && events.readUnsignedShort() == 0 && events.readInt() == 0x41,
+                    "Valid key press wire packet changed");
+            check(events.readUnsignedByte() == 4 && events.readUnsignedByte() == 0
+                            && events.readUnsignedShort() == 0 && events.readInt() == 0x41
+                            && events.available() == 0,
+                    "Valid key release wire packet changed");
+
+        } finally {
+            client.close();
+        }
+        boolean closed = false;
+        try {
+            client.sendKey(true, 0);
+        } catch (IOException expected) {
+            closed = true;
+        }
+        check(closed, "Closed stream must preserve IOException precedence");
     }
 
     private static DataInputStream input(byte[] bytes) {
