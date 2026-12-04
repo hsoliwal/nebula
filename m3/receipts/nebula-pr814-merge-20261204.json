@@ -1,0 +1,47 @@
+{
+  "schema": "M3_PRODUCT_MERGE_SUCCESSOR_RECEIPT_V1",
+  "spdx_file_copyright_text": "2026 Hitesh Soliwal and Contributors to the Synexia Project",
+  "spdx_license_identifier": "Apache-2.0",
+  "status": "EXECUTED_POSTIMAGES_SUBMITTED_FOR_REVIEW",
+  "observed_utc": "2026-12-04",
+  "product_repository": "hsoliwal/nebula",
+  "product_pull_request": "https://github.com/hsoliwal/nebula/pull/814",
+  "product_merge_commit": "da9e3c352884b66e9022eceae0548d126d0dcf95",
+  "product_preimage_revision": "52654a2c287264539752af3538ba5771a8345439",
+  "canonical_recipe_repository": "hsoliwal/com.synexia",
+  "canonical_recipe_revision": "60f4937c35ec3503b12b70d3e8b688561bac9e57",
+  "canonical_pull_request": "https://github.com/hsoliwal/com.synexia/pull/20126",
+  "canonical_dataset_commit": "f08622a6f3a1d945b579ee8fd360e065e93aa563",
+  "dataset": "nebula-pr814-merge-20261204",
+  "dataset_path": "synexia-openrewrite-recipes/recipe-crates/m3-project-delta-20261021/datasets/nebula-pr814-merge-20261204",
+  "dataset_tree": "ace7db68bb2f5e2b65ac377acea4de7288153943",
+  "recipe_id": "com.synexia.m3.NebulaPr814Merge20261204",
+  "recipe_owner": "com.synexia.rewrite.M3HashPinnedTextSnapshotRecipe",
+  "recipe_owner_git_blob_sha1": "6170768db2cee4238b36cde3261d9ce4db467b03",
+  "recipe_owner_sha256": "6711802c380e9d30f7cd08640cc5483df8e99b5a0a216e57f5b35e55cd46fd22",
+  "manifest_git_blob_sha1": "0332cf3fc2ad0d713cff393ae7ad5dac6bef9fdd",
+  "manifest_sha256": "79a7a05d5fd462dd2c4c1abc807df5e1b33fd7fac266f68a4f7a7cf68d0cd7c0",
+  "synexia_execution_evidence": "synexia-openrewrite-recipes/recipe-crates/m3-project-delta-20261021/qualification/current-develop-product-merge-replay-20261204",
+  "synexia_replay": {
+    "results": 1,
+    "postimages": "EXACT",
+    "second_pass": "FIXED_POINT",
+    "drift": "DRIFT_REFUSED"
+  },
+  "execution_authority_from_this_receipt": false,
+  "promotion_authority_from_this_receipt": false,
+  "product_bytes_changed_by_this_receipt_commit": false,
+  "postimages": [
+    {
+      "path": ".github/workflows/vnc-protocol-java21.yml",
+      "before_sha256": "de7d9c6549c850d24c6a6edecada839149b2588716854a49425dee4be9f59ded",
+      "after_sha256": "b804c8e45bfdb5900999818620744759538e5317a78db01af1746a752f0d638f",
+      "before_git_blob_sha1": "dcd07b8c8794c718766a3f596b3e09265643157c",
+      "after_git_blob_sha1": "0ac441b575f682b0bd4df26ac22e8a2b163b7b31",
+      "recipe_id": "com.synexia.m3.NebulaPr814Merge20261204"
+    }
+  ],
+  "product_gates_pending": [
+    "hosted product CI on the PR head"
+  ]
+}
