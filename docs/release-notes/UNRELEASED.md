@@ -59,8 +59,9 @@
   on their own branch merged with `master` at `ece30322ec1b` (the merge of
   #792), and then merged one after another; #774 and #799 were last tested on
   older bases, and #791 was tested against `52654a2c2872`, whose merge with it
-  is exactly the final tree. Only `CodeQL` ran on `master` at `52654a2c2872` (run 47295706583,
-  green); #791 was merged after that (`3750c92c830d`). See "Known issues and holds" in the 2026-12-04 section.
+  is exactly the final tree. Only `CodeQL` has run on `master`: green on
+  `52654a2c2872` (run 47295706583) and on the final `3750c92c830d` (run
+  47322377983). See "Known issues and holds" in the 2026-12-04 section.
 - **Several pull requests merged on 2026-12-04 describe themselves as draft
   or HOLD** in their title or description (for example #799, #804, #806 and
   #808 to #813), and list gates that had not run when they were written. They
@@ -491,9 +492,10 @@ and holds").
   session's NoSymbol refusal (`nebula-rfb-headless.yml`,
   `HeadlessRfbContracts`). Its merge was checked with the headless step
   (9 passed) and the 16 wire suites (107/107) run locally. On the merged tree
-  only the ubuntu-24.04 headless job has completed (job 145004733153,
-  `NEBULA_RFB_HEADLESS=PASSED 9`); the macOS and Windows headless jobs,
-  Java CI with Maven and CodeQL were still queued when this was written.
+  the ubuntu-24.04 headless job passed (job 145004733153,
+  `NEBULA_RFB_HEADLESS=PASSED 9`) and CodeQL passed on the `master` push
+  (run 47322377983); the macOS and Windows headless jobs, Java CI with Maven
+  and the pull-request CodeQL run were still queued at 2026-12-04 16:45Z.
 - **`SpinnerTests` no longer depend on the date (#785).** The test uses a
   fixed June date in UTC with the US locale and pattern. The new
   `testSpinnerMonthWrapSelection` checks with native clicks that December
