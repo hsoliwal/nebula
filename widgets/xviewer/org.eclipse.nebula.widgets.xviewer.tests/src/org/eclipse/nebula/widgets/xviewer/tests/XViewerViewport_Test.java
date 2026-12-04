@@ -489,6 +489,195 @@ public class XViewerViewport_Test {
       assertEquals(expected.size(), bridge.getMaterializedRootCount());
    }
 
+   /**
+    * A failed parent ordering leaves its deferred rows pending. When filling another
+    * parent later re-enters the first one, retiring earlier requests must not skip
+    * a subsequent request belonging to the still-active outer drain.
+    * Observe the actual JFace replacement call, independent of filtered child probes.
+    */
+   @Test
+   public void nestedDeferredDrainRetainsLaterNativeRequests() throws Exception {
+      assertNestedDeferredDrain(false);
+      assertNestedDeferredDrain(true);
+   }
+
+   private void assertNestedDeferredDrain(boolean filtered) throws Exception {
+      ReplacementObservedViewer viewer = (ReplacementObservedViewer) viewer(SWT.VIRTUAL, 2, 3, true);
+      // Keep the original model order; exercise both provider child-probe paths.
+      viewer.setComparator(null);
+      viewer.resetFilters();
+      if (filtered) {
+         viewer.addFilter(new ViewerFilter() {
+            @Override
+            public boolean select(Viewer changed, Object parent, Object element) {
+               return true;
+            }
+         });
+      }
+      Integer[] roots = Model.roots(2);
+      viewer.setInputXViewer(roots);
+      Tree tree = viewer.getTree();
+      XViewerViewportContentProvider bridge =
+            (XViewerViewportContentProvider) viewer.getContentProvider();
+      // Explicit requests on a real, unopened SWT tree: no paint/scroll event can
+      // accidentally deliver the missing child before the regression assertion.
+      assertEquals(2, tree.getItemCount());
+      bridge.updateElement(viewer.getInput(), 0);
+      bridge.updateElement(viewer.getInput(), 1);
+      TreeItem rootA = tree.getItem(0);
+      TreeItem rootB = tree.getItem(1);
+      assertSame(roots[0], rootA.getData());
+      assertSame(roots[1], rootB.getData());
+      viewer.setChildCount(roots[0], 3);
+      viewer.setChildCount(roots[1], 3);
+      assertEquals(3, rootA.getItemCount());
+      assertEquals(3, rootB.getItemCount());
+      assertTrue(!rootA.getExpanded() && !rootB.getExpanded());
+      Model model = (Model) bridge.getDelegate();
+      java.lang.reflect.Method invalidate =
+            XViewerViewportContentProvider.class.getDeclaredMethod("invalidate"); //$NON-NLS-1$
+      invalidate.setAccessible(true);
+      invalidate.invoke(bridge);
+
+      IllegalStateException rejected = new IllegalStateException("first B ordering rejected"); //$NON-NLS-1$
+      boolean[] failB = {true}, queuedA = {false}, nested = {false};
+      List<Integer> delivered = new ArrayList<>();
+      model.beforeChildren = parent -> {
+         if (roots[1].equals(parent) && failB[0]) {
+            failB[0] = false;
+            bridge.updateElement(roots[1], 0);
+            throw rejected;
+         }
+         if (roots[0].equals(parent) && !queuedA[0]) {
+            queuedA[0] = true;
+            bridge.updateElement(roots[0], 0);
+            bridge.updateElement(roots[0], 1);
+         }
+      };
+      try {
+         try {
+            bridge.updateElement(roots[1], 2);
+            org.junit.Assert.fail("first ordering must fail"); //$NON-NLS-1$
+         } catch (IllegalStateException expected) {
+            assertSame(rejected, expected);
+         }
+         viewer.beforeReplace = element -> {
+            if (element instanceof Integer && ((Integer) element).intValue() >= 2) {
+               Integer id = (Integer) element;
+               // Repeated native requests remain legal; compare first deliveries.
+               if (!delivered.contains(id)) {
+                  delivered.add(id);
+               }
+               if (id.intValue() == 2 && !nested[0]) {
+                  nested[0] = true;
+                  bridge.updateElement(roots[1], 1);
+               }
+            }
+         };
+         bridge.updateElement(roots[0], 2);
+         assertTrue("outer ordering queued A0 and A1", queuedA[0]); //$NON-NLS-1$
+         assertTrue("nested parent ordering ran", nested[0]); //$NON-NLS-1$
+         assertTrue("deferred B0 delivered: " + delivered, delivered.contains(Integer.valueOf(5))); //$NON-NLS-1$
+         assertTrue("immediate B1 delivered: " + delivered, delivered.contains(Integer.valueOf(6))); //$NON-NLS-1$
+         assertTrue("deferred A1 not lost after nested removal: " + delivered, //$NON-NLS-1$
+               delivered.contains(Integer.valueOf(3)));
+         assertTrue("immediate A2 delivered: " + delivered, delivered.contains(Integer.valueOf(4))); //$NON-NLS-1$
+         assertEquals("ordered first deliveries (filtered=" + filtered + ")", //$NON-NLS-1$ //$NON-NLS-2$
+               List.of(Integer.valueOf(2), Integer.valueOf(5), Integer.valueOf(6),
+                     Integer.valueOf(3), Integer.valueOf(4)), delivered);
+      } finally {
+         model.beforeChildren = null;
+         viewer.beforeReplace = null;
+      }
+      // The observer forwards to the actual native JFace replacement. Check its
+      // resulting row data only after asserting delivery, never to cause delivery.
+      assertSame(Integer.valueOf(3), rootA.getItem(1).getData());
+      assertSame(Integer.valueOf(5), rootB.getItem(0).getData());
+      tree.dispose();
+   }
+
+   @Test
+   public void cachedOrderRetriesUnvisitedDeferredRowsAfterReplacementFailure() throws Exception {
+      assertCachedOrderRetry(false);
+      assertCachedOrderRetry(true);
+   }
+
+   private void assertCachedOrderRetry(boolean filtered) throws Exception {
+      ReplacementObservedViewer viewer = (ReplacementObservedViewer) viewer(SWT.VIRTUAL, 2, 3, true);
+      viewer.setComparator(null);
+      viewer.resetFilters();
+      if (filtered) {
+         viewer.addFilter(new ViewerFilter() {
+            @Override
+            public boolean select(Viewer changed, Object parent, Object element) {
+               return true;
+            }
+         });
+      }
+      Integer[] roots = Model.roots(2);
+      viewer.setInputXViewer(roots);
+      Tree tree = viewer.getTree();
+      XViewerViewportContentProvider bridge =
+            (XViewerViewportContentProvider) viewer.getContentProvider();
+      assertEquals(2, tree.getItemCount());
+      bridge.updateElement(viewer.getInput(), 0);
+      TreeItem rootA = tree.getItem(0);
+      assertSame(roots[0], rootA.getData());
+      viewer.setChildCount(roots[0], 3);
+      assertEquals(3, rootA.getItemCount());
+      assertTrue(!rootA.getExpanded());
+      Model model = (Model) bridge.getDelegate();
+      java.lang.reflect.Method invalidate =
+            XViewerViewportContentProvider.class.getDeclaredMethod("invalidate"); //$NON-NLS-1$
+      invalidate.setAccessible(true);
+      invalidate.invoke(bridge);
+
+      IllegalStateException rejected = new IllegalStateException("first replacement rejected"); //$NON-NLS-1$
+      int[] orderings = {0};
+      boolean[] rejectFirst = {true};
+      List<Integer> delivered = new ArrayList<>();
+      model.beforeChildren = parent -> {
+         if (roots[0].equals(parent) && ++orderings[0] == 1) {
+            bridge.updateElement(roots[0], 0);
+            bridge.updateElement(roots[0], 1);
+         }
+      };
+      viewer.beforeReplace = element -> {
+         if (element instanceof Integer) {
+            Integer id = (Integer) element;
+            if (id.intValue() == 2 && rejectFirst[0]) {
+               rejectFirst[0] = false;
+               throw rejected;
+            }
+            if (id.intValue() >= 2 && !delivered.contains(id)) {
+               delivered.add(id);
+            }
+         }
+      };
+      try {
+         try {
+            bridge.updateElement(roots[0], 2);
+            org.junit.Assert.fail("first replacement must fail"); //$NON-NLS-1$
+         } catch (IllegalStateException expected) {
+            assertSame(rejected, expected);
+         }
+         assertTrue("failed drain did not deliver later rows", delivered.isEmpty()); //$NON-NLS-1$
+         assertEquals(1, orderings[0]);
+         // No invalidation, refresh or event pump: the cached order must resume
+         // the retained A1 before the new A2, without reordering the model.
+         bridge.updateElement(roots[0], 2);
+         assertEquals("cached-order retry (filtered=" + filtered + ")", //$NON-NLS-1$ //$NON-NLS-2$
+               List.of(Integer.valueOf(3), Integer.valueOf(4)), delivered);
+         assertEquals("retry must not reorder the parent", 1, orderings[0]); //$NON-NLS-1$
+      } finally {
+         model.beforeChildren = null;
+         viewer.beforeReplace = null;
+      }
+      assertSame(Integer.valueOf(3), rootA.getItem(1).getData());
+      assertSame(Integer.valueOf(4), rootA.getItem(2).getData());
+      tree.dispose();
+   }
+
    private static String state(XViewer viewer) {
       Tree tree = viewer.getTree();
       StringBuilder s = new StringBuilder();
@@ -609,6 +798,10 @@ public class XViewerViewport_Test {
    }
 
    private XViewer viewer(int style, int roots, int kids) {
+      return viewer(style, roots, kids, false);
+   }
+
+   private XViewer viewer(int style, int roots, int kids, boolean observeReplacement) {
       Composite parent = new Composite(shell, SWT.NONE);
       parent.setLayout(new GridLayout(1, false));
       parent.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
@@ -621,7 +814,9 @@ public class XViewerViewport_Test {
          }
       };
       factory.registerColumns(name);
-      XViewer viewer = new XViewer(parent, style | SWT.MULTI | SWT.FULL_SELECTION, factory);
+      int treeStyle = style | SWT.MULTI | SWT.FULL_SELECTION;
+      XViewer viewer = observeReplacement ? new ReplacementObservedViewer(parent, treeStyle, factory)
+            : new XViewer(parent, treeStyle, factory);
       viewer.getTree().setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
       viewer.setContentProvider(new Model(roots, kids));
       viewer.setLabelProvider(new Labels(viewer));
@@ -629,10 +824,28 @@ public class XViewerViewport_Test {
       return viewer;
    }
 
+   /** Observe the exact provider-to-JFace replacement boundary without replacing SWT. */
+   private static final class ReplacementObservedViewer extends XViewer {
+      java.util.function.Consumer<Object> beforeReplace;
+
+      ReplacementObservedViewer(Composite parent, int style, XViewerFactory factory) {
+         super(parent, style, factory);
+      }
+
+      @Override
+      public void replace(Object parent, int index, Object element) {
+         if (beforeReplace != null) {
+            beforeReplace.accept(element);
+         }
+         super.replace(parent, index, element);
+      }
+   }
+
    /** Integer ids: roots 0..R-1, child j of root r is R + r*K + j; no per-node objects beyond the ids. */
    static final class Model implements ITreeContentProvider {
       private final int roots;
       private final int kids;
+      java.util.function.Consumer<Object> beforeChildren;
 
       Model(int roots, int kids) {
          this.roots = roots;
@@ -656,6 +869,9 @@ public class XViewerViewport_Test {
       public Object[] getChildren(Object parent) {
          if (!(parent instanceof Integer)) {
             return getElements(parent);
+         }
+         if (beforeChildren != null) {
+            beforeChildren.accept(parent);
          }
          int id = ((Integer) parent).intValue();
          if (id >= roots) {

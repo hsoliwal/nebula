@@ -59,8 +59,12 @@ public final class XViewerViewportContentProvider implements ILazyTreeContentPro
    /** Parents whose children are being ordered now; a native callback may ask for one of their rows meanwhile. */
    private final List<Object> ordering = new ArrayList<>();
    /** Rows asked for while their parent was being ordered, filled once the order is known. */
-   private final List<Object> deferredParents = new ArrayList<>();
-   private final List<Integer> deferredIndexes = new ArrayList<>();
+   private Object[] deferredParents = EMPTY;
+   private int[] deferredIndexes = new int[0];
+   private int deferredSize;
+   private int deferredDrainDepth;
+   /** Active drain parents, bounded by callback nesting rather than queued row count. */
+   private Object[] deferredDrainParents = EMPTY;
    private int[] materializedRoots = new int[0];
    private int materializedRootCount;
    private int materializedCount;
@@ -98,8 +102,7 @@ public final class XViewerViewportContentProvider implements ILazyTreeContentPro
       Object[] children = children(parent);
       if (children == null) {
          // asked for by a native callback while this parent is being ordered: filled once the order is known
-         deferredParents.add(parent);
-         deferredIndexes.add(Integer.valueOf(index));
+         defer(parent, index);
          return;
       }
       if (index < 0 || index >= children.length) {
@@ -201,8 +204,10 @@ public final class XViewerViewportContentProvider implements ILazyTreeContentPro
    void invalidate() {
       sortedChildren.clear();
       probedOnly.clear();
-      deferredParents.clear();
-      deferredIndexes.clear();
+      Arrays.fill(deferredParents, 0, deferredSize, null);
+      if (deferredDrainDepth == 0) {
+         deferredSize = 0;
+      }
       cachedReferences = 0;
       materializedRoots = new int[0];
       materializedRootCount = 0;
@@ -281,17 +286,72 @@ public final class XViewerViewportContentProvider implements ILazyTreeContentPro
       return children == null ? delegate.hasChildren(element) : children.length > 0;
    }
 
+   /** Append the callback to the original parent-owned parallel lanes. */
+   private void defer(Object parent, int index) {
+      if (deferredSize == deferredParents.length) {
+         int required = Math.addExact(deferredSize, 1);
+         int capacity = (int) Math.min(Integer.MAX_VALUE,
+               Math.max(required, Math.max(8L, (long) deferredSize + (deferredSize >>> 1))));
+         Object[] parents = Arrays.copyOf(deferredParents, capacity);
+         int[] indexes = Arrays.copyOf(deferredIndexes, capacity);
+         deferredParents = parents;
+         deferredIndexes = indexes;
+      }
+      deferredParents[deferredSize] = parent;
+      deferredIndexes[deferredSize++] = index;
+   }
+
    /** Fills the rows of {@code parent} a native callback asked for while it was being ordered. */
    private void fillDeferred(Object parent) {
-      for (int i = 0; i < deferredParents.size(); i++) {
-         Object waiting = deferredParents.get(i);
-         if (waiting == parent || waiting != null && waiting.equals(parent)) {
-            deferredParents.remove(i);
-            int index = deferredIndexes.remove(i).intValue();
-            i--;
-            updateElement(parent, index);
+      if (deferredSize == 0) {
+         return;
+      }
+      // A cached order may be requested again from inside its own callback.
+      // Let the active drain retain its cursor and encounter order.
+      for (int i = 0; i < deferredDrainDepth; i++) {
+         Object active = deferredDrainParents[i];
+         if (active == parent || active.equals(parent)) {
+            return;
          }
       }
+      if (deferredDrainDepth == deferredDrainParents.length) {
+         int required = Math.addExact(deferredDrainDepth, 1);
+         int capacity = (int) Math.min(Integer.MAX_VALUE,
+               Math.max(required, Math.max(4L, 2L * deferredDrainDepth)));
+         deferredDrainParents = Arrays.copyOf(deferredDrainParents, capacity);
+      }
+      deferredDrainParents[deferredDrainDepth++] = parent;
+      try {
+         for (int i = 0; i < deferredSize; i++) {
+            Object waiting = deferredParents[i];
+            if (waiting != null && (waiting == parent || waiting.equals(parent))) {
+               // Remove before dispatch, but never shift an active drain's cursor.
+               // Nested drains can retire earlier slots or append new requests.
+               int index = deferredIndexes[i];
+               deferredParents[i] = null;
+               updateElement(parent, index);
+            }
+         }
+      } finally {
+         deferredDrainParents[--deferredDrainDepth] = null;
+         if (deferredDrainDepth == 0) {
+            compactDeferred();
+         }
+      }
+   }
+
+   /** Stable compaction once no active callback is holding a queue position. */
+   private void compactDeferred() {
+      int retained = 0;
+      for (int i = 0; i < deferredSize; i++) {
+         Object parent = deferredParents[i];
+         if (parent != null) {
+            deferredParents[retained] = parent;
+            deferredIndexes[retained++] = deferredIndexes[i];
+         }
+      }
+      Arrays.fill(deferredParents, retained, deferredSize, null);
+      deferredSize = retained;
    }
 
    private void evictColdest() {
@@ -343,8 +403,11 @@ public final class XViewerViewportContentProvider implements ILazyTreeContentPro
          }
          cachedReferences += cached.length;
          evictColdest();
-         fillDeferred(parent);
       }
+      // A replacement failure can leave later requests pending even though
+      // this parent's sorted order is already cached. Retry those requests on
+      // the next lookup, not just after another structural ordering.
+      fillDeferred(parent);
       return cached;
    }
 }
