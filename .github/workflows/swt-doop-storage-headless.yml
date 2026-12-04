@@ -62,21 +62,17 @@ jobs:
             --select-class org.eclipse.swt.tests.junit.Test_VirtualItemStorage \
             --fail-if-no-tests --reports-dir "$work/reports" --details tree
           python3 - "$work/reports" <<'PY'
+          #!/usr/bin/env python3
+          """Fail-closed validation of *executed* SWT VirtualItemStorage JUnit5 reports.
+          
+          This validates JUnit XML only; compilation and actual tests are executed by
+          Nebula's SWT DOOP headless workflow. No SWT production dependency.
+          """
           from pathlib import Path
           import sys
           import xml.etree.ElementTree as ET
-          root = Path(sys.argv[1])
-          reports = list(root.glob('TEST-*.xml'))
-          assert reports, 'No actual JUnit report produced'
-          names = set()
-          for path in reports:
-              report = ET.parse(path).getroot()
-              for count in ('failures', 'errors', 'skipped'):
-                  assert int(report.attrib.get(count, 0)) == 0, f'{path}: {count}'
-              # The console launcher's XML names a test method 'name()'.
-              names.update(item.attrib.get('name', '').removesuffix('()')
-                           for item in report.iter('testcase'))
-          required = {
+          
+          REQUIRED = {
               'rangeIterationVisitsOnlyResidentItemsInTheRequestedWindow',
               'identityQueriesAgreeWithAFirstMatchScanUnderRandomEdits',
               'identityQueriesProbeAFewSlotsWhateverTheMaterializedCount',
@@ -85,8 +81,50 @@ jobs:
               'aReleaseCallbackThatEditsTheStoreKeepsLaterStateWrites',
               'entriesThatLeaveTheStoreBecomeUnreachable',
           }
-          assert required <= names, f'Not executed: {sorted(required - names)}'
-          print(f'ACTUAL_SWT_DOOP_STORAGE_JUNIT_PASS={len(names)}')
+          OWNER = 'org.eclipse.swt.tests.junit.Test_VirtualItemStorage'
+          
+          
+          def verify(root: Path) -> None:
+              reports = sorted(root.glob('TEST-*.xml'))
+              if not reports:
+                  raise SystemExit('SWT_DOOP_JUNIT_HOLD: no executed JUnit XML reports')
+              names = []
+              total = 0
+              for path in reports:
+                  report = ET.parse(path).getroot()
+                  if report.tag.rsplit('}', 1)[-1] != 'testsuite':
+                      raise SystemExit('SWT_DOOP_JUNIT_HOLD: unexpected XML root: ' + path.name)
+                  try:
+                      tests = int(report.attrib['tests'])
+                      errors = int(report.attrib['errors'])
+                      failures = int(report.attrib['failures'])
+                      skipped = int(report.attrib['skipped'])
+                  except (KeyError, ValueError) as exc:
+                      raise SystemExit('SWT_DOOP_JUNIT_HOLD: incomplete JUnit suite counters: ' + path.name) from exc
+                  if min(tests, errors, failures, skipped) < 0 or errors or failures or skipped:
+                      raise SystemExit('SWT_DOOP_JUNIT_HOLD: failed/skipped report: ' + path.name)
+                  cases = [element for element in report.iter()
+                           if element.tag.rsplit('}', 1)[-1] == 'testcase']
+                  if len(cases) != tests:
+                      raise SystemExit('SWT_DOOP_JUNIT_HOLD: suite count mismatch: ' + path.name)
+                  total += tests
+                  for case in cases:
+                      raw = case.attrib.get('name', '')
+                      if case.attrib.get('classname') != OWNER or not raw.endswith('()'):
+                          raise SystemExit('SWT_DOOP_JUNIT_HOLD: foreign owner/test naming: ' + raw)
+                      if any(child.tag.rsplit('}', 1)[-1] in ('failure', 'error', 'skipped')
+                             for child in case):
+                          raise SystemExit('SWT_DOOP_JUNIT_HOLD: failed or skipped test: ' + raw)
+                      names.append(raw[:-2])
+              if total != len(REQUIRED) or len(names) != len(REQUIRED) or len(set(names)) != len(REQUIRED) or set(names) != REQUIRED:
+                  raise SystemExit('SWT_DOOP_JUNIT_HOLD: missing/extra/duplicate tests: '
+                                   + repr(sorted(names)))
+              print(f'ACTUAL_SWT_DOOP_STORAGE_JUNIT_PASS={len(names)} source=actual-swt-owner')
+          
+          if __name__ == '__main__':
+              if len(sys.argv) != 2:
+                  raise SystemExit('usage: verify_swt_junit.py REPORT_DIRECTORY')
+              verify(Path(sys.argv[1]))
           PY
       - name: Publish actual JUnit XML evidence
         if: always()

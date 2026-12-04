@@ -1714,10 +1714,9 @@ public class XViewer extends TreeViewer {
       Tree tree = getTree();
       int limit = Math.min(tree.getItemCount(), viewport.materializedRootLimit());
       List<TreeItem> items = new ArrayList<>();
-      for (int i = 0; i < limit; i++) {
-         if (viewport.isRootMaterialized(i)) {
-            items.add(tree.getItem(i));
-         }
+      for (int i = viewport.nextMaterializedRoot(0, limit); i >= 0;
+            i = viewport.nextMaterializedRoot(i + 1, limit)) {
+         items.add(tree.getItem(i));
       }
       return items.toArray(new TreeItem[items.size()]);
    }
