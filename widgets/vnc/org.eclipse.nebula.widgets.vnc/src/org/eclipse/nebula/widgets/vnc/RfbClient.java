@@ -1025,6 +1025,10 @@ public final class RfbClient implements AutoCloseable {
         void sendKey(boolean pressed, int keysym) throws IOException {
             synchronized (outputLock) {
                 requireOpen();
+                // X11 NoSymbol is not a key event; the socket client rejects it too.
+                if (keysym == 0) {
+                    throw new IllegalArgumentException("RFB NoSymbol keysym cannot be sent");
+                }
                 output.writeByte(4);
                 output.writeByte(pressed ? 1 : 0);
                 output.writeShort(0);

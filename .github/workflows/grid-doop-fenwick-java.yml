@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: Apache-2.0 OR EPL-2.0
+name: Grid DOOP Fenwick actual-owner JUnit4 Java 17/21
+on:
+  pull_request:
+    paths:
+      - 'widgets/grid/org.eclipse.nebula.widgets.grid/src/org/eclipse/nebula/widgets/grid/GridRowExtents.java'
+      - 'widgets/grid/org.eclipse.nebula.widgets.grid.test/src/org/eclipse/nebula/widgets/grid/GridRowExtents_Test.java'
+      - '.github/workflows/grid-doop-fenwick-java.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  real-source-fenwick:
+    if: >-
+      github.repository == 'hsoliwal/nebula' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['17', '21']
+    steps:
+      - name: Checkout exact original owners
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Compile actual array-based Fenwick sources and JUnit4 contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -version
+          work="$RUNNER_TEMP/grid-doop-fenwick"
+          mkdir -p "$work/classes"
+          grid='widgets/grid/org.eclipse.nebula.widgets.grid'
+          test='widgets/grid/org.eclipse.nebula.widgets.grid.test'
+          src="$grid/src/org/eclipse/nebula/widgets/grid"
+          testsrc="$test/src/org/eclipse/nebula/widgets/grid"
+          # A changed product or test blob must refresh this receipt explicitly.
+          printf '%s  %s\n' \
+            9c08be6997dccd64ee0ee6e86aab864146823f45 "$src/GridRowExtents.java" \
+            c8503a4a8e847c9d63128b53148e7e57830cd6c8 "$testsrc/GridRowExtents_Test.java" \
+            1e37c7615b999072cc62b374dd691dcb2b001dd0 "$src/GridRowIndex.java" \
+            05537980bea6404ad123e15a7135f4b58d86769c "$src/model/HeapGrowth.java" \
+            b8f9e21f1bfccc9ae123e81dc530c31521164324 "$src/model/HeapSampler.java" > "$work/EXPECTED_GIT_BLOBS.tsv"
+          while read -r pinned path; do
+            actual="$(git hash-object "$path")"
+            if [[ "$actual" != "$pinned" ]]; then
+              printf 'DOOP_FENWICK_SOURCE_DRIFT path=%s expected=%s actual=%s\n' "$path" "$pinned" "$actual" >&2
+              exit 1
+            fi
+          done < "$work/EXPECTED_GIT_BLOBS.tsv"
+          junit="$work/junit-4.13.2.jar"
+          hamcrest="$work/hamcrest-core-1.3.jar"
+          curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
+            'https://repo.maven.apache.org/maven2/junit/junit/4.13.2/junit-4.13.2.jar' --output "$junit"
+          curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
+            'https://repo.maven.apache.org/maven2/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar' --output "$hamcrest"
+          javac --release 17 -Xlint:all -Werror -cp "$junit:$hamcrest" -d "$work/classes" \
+            "$src/GridRowExtents.java" \
+            "$src/GridRowIndex.java" \
+            "$src/model/HeapGrowth.java" \
+            "$src/model/HeapSampler.java" \
+            "$testsrc/GridRowExtents_Test.java"
+          cat > "$work/GridRowExtentsGate.java" <<'JAVA'
+          import java.util.HashSet;
+          import java.util.Set;
+          import org.junit.runner.Description;
+          import org.junit.runner.JUnitCore;
+          import org.junit.runner.Result;
+          import org.junit.runner.notification.Failure;
+          import org.junit.runner.notification.RunListener;
+          import org.eclipse.nebula.widgets.grid.GridRowExtents_Test;
+
+          /** Run exactly the original five JUnit methods; no skips or counterfeit cases. */
+          public final class GridRowExtentsGate {
+              public static void main(String[] args) throws Exception {
+                  Set<String> expected = Set.of(
+                      "rebuildAnswersLikeAWalk",
+                      "appendsAndPointChangesAnswerLikeAWalk",
+                      "invalidationAndSize",
+                      "fusedRankPrefixKeepsLongSumsAndHiddenPositions",
+                      "millionPositionsAnswerInLogarithmicSteps");
+                  Set<String> seen = new HashSet<>();
+                  JUnitCore runner = new JUnitCore();
+                  runner.addListener(new RunListener() {
+                      @Override public void testStarted(Description description) {
+                          String method = description.getMethodName();
+                          if (!GridRowExtents_Test.class.getName().equals(description.getClassName())
+                                  || !expected.contains(method) || !seen.add(method)) {
+                              throw new AssertionError("Unexpected/duplicate GridRowExtents test: " + description);
+                          }
+                      }
+                  });
+                  Result result = runner.run(GridRowExtents_Test.class);
+                  for (Failure failure : result.getFailures()) System.err.println(failure);
+                  if (!result.wasSuccessful() || result.getIgnoreCount() != 0
+                          || result.getRunCount() != expected.size() || !seen.equals(expected)) {
+                      throw new AssertionError("DOOP_FENWICK_JUNIT_HOLD executed=" + seen
+                          + " run=" + result.getRunCount()
+                          + " failed=" + result.getFailureCount()
+                          + " ignored=" + result.getIgnoreCount());
+                  }
+                  System.out.println("DOOP_FENWICK_ACTUAL_JUNIT_PASS=5 java="
+                      + System.getProperty("java.version") + " source_blobs=5");
+              }
+          }
+          JAVA
+          javac --release 17 -Xlint:all -Werror -cp "$work/classes:$junit:$hamcrest" \
+            -d "$work/classes" "$work/GridRowExtentsGate.java"
+          java -Xmx128m -cp "$work/classes:$junit:$hamcrest" GridRowExtentsGate \
+            | tee "$work/EXECUTION.txt"
+          test "$(grep -c '^DOOP_FENWICK_ACTUAL_JUNIT_PASS=5 ' "$work/EXECUTION.txt")" -eq 1
+          sha256sum "$src/GridRowExtents.java" "$testsrc/GridRowExtents_Test.java" \
+            > "$work/SOURCE_SHA256SUMS"
+      - name: Preserve exact source and test execution receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: grid-doop-fenwick-java-${{ matrix.java }}
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/grid-doop-fenwick/EXECUTION.txt
+            ${{ runner.temp }}/grid-doop-fenwick/EXPECTED_GIT_BLOBS.tsv
+            ${{ runner.temp }}/grid-doop-fenwick/SOURCE_SHA256SUMS

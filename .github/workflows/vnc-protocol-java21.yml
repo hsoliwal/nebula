@@ -6,6 +6,10 @@ on:
     branches: [ "master" ]
     paths:
       - 'widgets/vnc/**'
+      # Full SWT/native wiring changes must requalify original 107-case RFB semantics.
+      - '.github/workflows/maven.yaml'
+      - 'releng/org.eclipse.nebula.nebula-parent/pom.xml'
+      - 'widgets/compositetable/**'
       - '.github/workflows/vnc-protocol-java21.yml'
   workflow_dispatch:
 permissions:
@@ -25,14 +29,19 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - uses: stCarolas/setup-maven@07fbbe97d97ef44336b7382563d66743297e442f
-        with:
-          maven-version: 3.9.11
-      - name: Execute original RFB connection, framebuffer, Hextile, advanced and atomicity JUnit4
+      # Standalone compiler/Surefire does not use Tycho or the native reactor.
+      # Avoid another Maven Central distribution request that can return HTTP 429.
+      - name: Qualify preinstalled Maven for independent Java21 RFB JUnit4
         shell: bash
         run: |
           set -euo pipefail
-          for file in RfbConnection.java RfbFramebuffer.java RfbClient.java RfbTileDecoder.java RfbHextileDecoder.java RfbTightDecoder.java RfbCursorDecoder.java RfbVeNCrypt.java; do
+          mvn -version | tee "$RUNNER_TEMP/vnc-wire-maven-version.txt"
+          grep -Eq '^Apache Maven 3[.](9|10)[.]' "$RUNNER_TEMP/vnc-wire-maven-version.txt"
+      - name: Execute all sixteen original RFB Java21 headless JUnit4 suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in RfbConnection.java RfbFramebuffer.java RfbClient.java RfbTileDecoder.java RfbHextileDecoder.java RfbTightDecoder.java RfbCursorDecoder.java RfbVeNCrypt.java RfbViewportInput.java RfbInputDispatcher.java; do
             test -f "widgets/vnc/org.eclipse.nebula.widgets.vnc/src/org/eclipse/nebula/widgets/vnc/$file"
           done
           mkdir -p "$RUNNER_TEMP/vnc-wire-junit"
@@ -73,6 +82,8 @@ jobs:
                       <include>org/eclipse/nebula/widgets/vnc/RfbTightDecoder.java</include>
                       <include>org/eclipse/nebula/widgets/vnc/RfbCursorDecoder.java</include>
                       <include>org/eclipse/nebula/widgets/vnc/RfbVeNCrypt.java</include>
+                      <include>org/eclipse/nebula/widgets/vnc/RfbViewportInput.java</include>
+                      <include>org/eclipse/nebula/widgets/vnc/RfbInputDispatcher.java</include>
                     </includes>
                     <testIncludes>
                       <testInclude>org/eclipse/nebula/widgets/vnc/RfbConnectionTest.java</testInclude>
@@ -81,6 +92,16 @@ jobs:
                       <testInclude>org/eclipse/nebula/widgets/vnc/RfbAdvancedEncodingsTest.java</testInclude>
                       <testInclude>org/eclipse/nebula/widgets/vnc/RfbProtocolTest.java</testInclude>
                       <testInclude>org/eclipse/nebula/widgets/vnc/RfbTileDecoderTest.java</testInclude>
+                      <testInclude>org/eclipse/nebula/widgets/vnc/RfbTightDecoderTest.java</testInclude>
+                      <testInclude>org/eclipse/nebula/widgets/vnc/RfbClientAdvancedTest.java</testInclude>
+                      <testInclude>org/eclipse/nebula/widgets/vnc/RfbClientTest.java</testInclude>
+                      <testInclude>org/eclipse/nebula/widgets/vnc/RfbCodecPropertyTest.java</testInclude>
+                      <testInclude>org/eclipse/nebula/widgets/vnc/RfbCursorDecoderTest.java</testInclude>
+                      <testInclude>org/eclipse/nebula/widgets/vnc/RfbFrameDamageTest.java</testInclude>
+                      <testInclude>org/eclipse/nebula/widgets/vnc/RfbHextileDecoderTest.java</testInclude>
+                      <testInclude>org/eclipse/nebula/widgets/vnc/RfbQueueBudgetTest.java</testInclude>
+                      <testInclude>org/eclipse/nebula/widgets/vnc/RfbVeNCryptTest.java</testInclude>
+                      <testInclude>org/eclipse/nebula/widgets/vnc/RfbViewportInputTest.java</testInclude>
                     </testIncludes>
                   </configuration>
                 </plugin>
@@ -99,7 +120,7 @@ jobs:
           </project>
           RFB_POM
           mvn -V -B -ntp -f "$RUNNER_TEMP/vnc-wire-junit/pom.xml" \
-            -Dtest=RfbConnectionTest,RfbFramebufferTest,RfbHextileTest,RfbAdvancedEncodingsTest,RfbProtocolTest,RfbTileDecoderTest test
+            -Dtest=RfbConnectionTest,RfbFramebufferTest,RfbHextileTest,RfbAdvancedEncodingsTest,RfbProtocolTest,RfbTileDecoderTest,RfbTightDecoderTest,RfbClientAdvancedTest,RfbClientTest,RfbCodecPropertyTest,RfbCursorDecoderTest,RfbFrameDamageTest,RfbHextileDecoderTest,RfbQueueBudgetTest,RfbVeNCryptTest,RfbViewportInputTest test
           python3 - "$RUNNER_TEMP/vnc-wire-junit/target/surefire-reports" <<'RFB_PROOF'
           from pathlib import Path
           import sys
@@ -107,7 +128,8 @@ jobs:
           reports = sorted(Path(sys.argv[1]).glob('TEST-*.xml'))
           expected = {'RfbConnectionTest', 'RfbFramebufferTest',
                       'RfbHextileTest', 'RfbAdvancedEncodingsTest', 'RfbProtocolTest',
-                      'RfbTileDecoderTest'}
+                      'RfbTileDecoderTest', 'RfbTightDecoderTest',
+                      'RfbClientAdvancedTest', 'RfbClientTest', 'RfbCodecPropertyTest', 'RfbCursorDecoderTest', 'RfbFrameDamageTest', 'RfbHextileDecoderTest', 'RfbQueueBudgetTest', 'RfbVeNCryptTest', 'RfbViewportInputTest'}
           found = {}
           methods = {}
           nonpass = 0
@@ -127,11 +149,100 @@ jobs:
           if required_atomicity - methods.get('RfbTileDecoderTest', set()):
               raise SystemExit('RFB_WIRE_HOLD missing atomicity methods: '
                                + str(sorted(required_atomicity - methods.get('RfbTileDecoderTest', set()))))
-          if (min(found.values()) < 1 or sum(found.values()) < 46
-                  or found['RfbProtocolTest'] < 7 or found['RfbTileDecoderTest'] < 10 or nonpass):
+          required_adaptive_rre = {
+              'rreSolidBackgroundWithoutSubrectsPreservesGutters',
+              'rreSparseOverlapsRetainSourceOrderAndStridedGutters',
+              'rreSparseLateInvalidAndTruncatedStreamsKeepCallerPixels',
+              'rreSparseAndDensePathsMatchSeededReference'
+          }
+          if required_adaptive_rre - methods.get('RfbTileDecoderTest', set()):
+              raise SystemExit('RFB_WIRE_HOLD missing adaptive RRE methods: '
+                               + str(sorted(required_adaptive_rre - methods.get('RfbTileDecoderTest', set()))))
+          required_tight_palette = {
+              'tightLateInvalidPaletteIndexDoesNotChangeFramebufferOrGutters',
+              'tightCompressedLateInvalidPaletteIndexIsAtomic'}
+          if required_tight_palette - methods.get('RfbAdvancedEncodingsTest', set()):
+              raise SystemExit('RFB_WIRE_HOLD missing Tight palette atomicity methods: '
+                               + str(sorted(required_tight_palette - methods.get('RfbAdvancedEncodingsTest', set()))))
+          required_nosymbol = {'streamNoSymbolIsRejectedWithoutWritingKeyboardPacket'}
+          if required_nosymbol - methods.get('RfbProtocolTest', set()):
+              raise SystemExit('RFB_WIRE_HOLD missing X11 NoSymbol regression: '
+                               +str(sorted(required_nosymbol - methods.get('RfbProtocolTest', set()))))
+          required_dispatcher = {'dispatcherNoSymbolErrorClosesQueueAndNotifies',
+                                 'dispatcherTransportErrorClosesQueueAndNotifies'}
+          if required_dispatcher - methods.get('RfbProtocolTest', set()):
+              raise SystemExit('RFB_WIRE_HOLD missing dispatcher failure methods: '
+                               + str(sorted(required_dispatcher - methods.get('RfbProtocolTest', set()))))
+          mandatory = {
+              'RfbClientAdvancedTest': {'tlsDoesNotDowngradeToPlaintext'},
+              'RfbCursorDecoderTest': {'truncatedRichAndXCursorPayloadsFailClosed'},
+              'RfbQueueBudgetTest': {'permitsExactlyFourConcurrentOneMiBReservations'},
+              'RfbVeNCryptTest': {'neverSelectsAnonymousOrUnauthenticatedSubtype'},
+              'RfbViewportInputTest': {'capturedDragAlwaysReleasesWhenLeavingPaintedContent'},
+              'RfbHextileDecoderTest': {'truncatedRawAndInvalidDestinationFailClosed'}
+          }
+          for suite, required in mandatory.items():
+              if required - methods.get(suite, set()):
+                  raise SystemExit('RFB_WIRE_HOLD missing mandatory '+suite+' methods: '
+                                   +str(sorted(required - methods.get(suite,set()))))
+          required_hextile_atomicity = {
+              'lateInvalidHextileTileLeavesEntireRectangleUnchanged',
+              'truncatedSecondRawTileLeavesEntireRectangleUnchanged',
+              'invalidColoredSubrectangleLeavesBackgroundUncommitted',
+              'emptyMaximumFrameFailsCheckedUnderConstrainedHeap'}
+          if required_hextile_atomicity - methods.get('RfbHextileDecoderTest', set()):
+              raise SystemExit('RFB_WIRE_HOLD missing Hextile rollback methods: '
+                               + str(sorted(required_hextile_atomicity - methods.get('RfbHextileDecoderTest', set()))))
+          if (min(found.values()) < 1 or sum(found.values()) < 107
+                  # Adaptive Hextile v2 adds four RfbHextileDecoderTest methods: 107 + 4.
+                  or sum(found.values()) < 111
+                  or found['RfbProtocolTest'] < 10 or found['RfbTileDecoderTest'] < 14
+                  or found['RfbTightDecoderTest'] < 8
+                  or found['RfbAdvancedEncodingsTest'] < 16
+                  or found['RfbClientAdvancedTest'] < 8
+                  or found['RfbClientTest'] < 3
+                  or found['RfbCodecPropertyTest'] < 3
+                  or found['RfbCursorDecoderTest'] < 4
+                  or found['RfbFrameDamageTest'] < 3
+                  or found['RfbHextileDecoderTest'] < 9
+                  or found['RfbHextileDecoderTest'] < 13
+                  or found['RfbQueueBudgetTest'] < 2
+                  or found['RfbVeNCryptTest'] < 5
+                  or found['RfbViewportInputTest'] < 6 or nonpass):
               raise SystemExit(f'RFB_WIRE_HOLD suites={found!r} nonpass={nonpass}')
           print(f'RFB_WIRE_JAVA21_PASS tests={sum(found.values())} nonpass=0')
           RFB_PROOF
+      - name: Require real JUnit4 rollback at maximum frame under a direct 128 MiB JVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/vnc-wire-junit/target"
+          junit="$HOME/.m2/repository/junit/junit/4.13.2/junit-4.13.2.jar"
+          hamcrest="$HOME/.m2/repository/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar"
+          for required in "$root/classes/org/eclipse/nebula/widgets/vnc/RfbHextileDecoder.class" \
+              "$root/test-classes/org/eclipse/nebula/widgets/vnc/RfbHextileDecoderTest.class" \
+              "$junit" "$hamcrest"; do
+            test -f "$required" || { echo "HEXTILE_HEAP_HOLD missing $required" >&2; exit 1; }
+          done
+          # This invokes a new JVM directly, not Surefire's possibly overridden argLine.
+          # JUnitCore is the unmodified, real JUnit 4.13.2 runner from Maven's cache.
+          # Heap settings and test count MUST originate in this SAME JVM.
+          java -Xmx128m -XshowSettings:vm \
+              -cp "$root/test-classes:$root/classes:$junit:$hamcrest" \
+              org.junit.runner.JUnitCore \
+              org.eclipse.nebula.widgets.vnc.RfbHextileDecoderTest \
+              2>&1 | tee "$root/hextile-heap-junitcore.log"
+          python3 - "$root/hextile-heap-junitcore.log" <<'HEXTILE_HEAP_PROOF'
+          from pathlib import Path
+          import re
+          import sys
+          result=Path(sys.argv[1]).read_text(encoding='utf-8')
+          if result.splitlines().count('OK (13 tests)') != 1 or 'FAILURES!!!' in result:
+              raise SystemExit('HEXTILE_HEAP_HOLD real JUnitCore suite did not pass all 13 methods')
+          if re.search(r'Max\. Heap Size:\s*128(?:\.0+)?M', result) is None:
+              raise SystemExit('HEXTILE_HEAP_HOLD actual Java VM memory setting not 128 MiB')
+          print('HEXTILE_128M_MAX_FRAME_EOF_PASS tests=13 real_junit4=true')
+          HEXTILE_HEAP_PROOF
       - name: Upload original wire-protocol JUnit XML reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -139,4 +250,6 @@ jobs:
           name: original-vnc-wire-junit21
           if-no-files-found: warn
           retention-days: 30
-          path: ${{ runner.temp }}/vnc-wire-junit/target/surefire-reports/TEST-*.xml
+          path: |
+            ${{ runner.temp }}/vnc-wire-junit/target/surefire-reports/TEST-*.xml
+            ${{ runner.temp }}/vnc-wire-junit/target/hextile-heap-junitcore.log

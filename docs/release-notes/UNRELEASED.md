@@ -4,22 +4,32 @@
 > release name, the update site or a date. Bundle and feature versions are set
 > in #754 (see "Versions").
 >
-> - Checked against `master` at `40a3803846b7` (merge of #781, 2026-12-01).
-> - Covers the pull requests merged into `master` from #653 to #781
->   (2026-11-24 to 2026-12-01) that change shipped widget code, and the version
->   changes of #754. Pull requests that change only tests, CI or documentation
->   are not listed. The DrawnBrowser changes (#655, which carries #659 and
->   #660; #684; #725) are not listed, because DrawnBrowser is not part of any
->   feature on the update site. #756,
->   #757 and #763 were merged into other branches and are not on `master`.
-> - GitHub counts 727 merged pull requests in this fork as of 2026-12-01
->   (including #781), some of them merged into other branches. Earlier changes
+> - Checked against `master` at `3750c92c830d` (merge of #791, 2026-12-04).
+> - Covers the pull requests merged into `master` from #653 to #813
+>   (2026-11-24 to 2026-12-04).
+>   - The sections up to "Other widgets" cover #653 to #781 (merged up to
+>     2026-12-01) that change shipped widget code, and the version changes of
+>     #754. For those pull requests, the ones that change only tests, CI or
+>     documentation are not listed. The DrawnBrowser changes (#655, which
+>     carries #659 and #660; #684; #725) are not listed, because DrawnBrowser
+>     is not part of any feature on the update site.
+>   - The section "Changes merged from 2026-12-01 to 2026-12-04" covers the
+>     21 pull requests merged into `master` after this file's last update
+>     (#784): #774 and 20 numbers from #782 to #813, listed there. It also
+>     lists CI, build and test changes, and the DrawnBrowser addition of
+>     #804.
+>   - #756, #757, #763, #795 and #798 were merged into other branches and are
+>     not on `master`. #797 was merged into the branch of #796 and reached
+>     `master` with it.
+> - GitHub counts 752 merged pull requests in this fork as of 2026-12-04
+>   (including #813 and #791), some of them merged into other branches. Earlier changes
 >   are not itemised here.
 > - Measured numbers are copied from the pull request that made the change.
 >   Unless a line says otherwise, they come from the author's local runs on
 >   Windows with stock SWT 3.135 and Java 21, and several of those pull requests
 >   state that the measuring harness was not committed. They are not CI
->   benchmarks.
+>   benchmarks. The numbers quoted for #783 and #790 come from the authors'
+>   own local Java runs; their host platform is not given here.
 
 ## Open before release
 
@@ -42,7 +52,21 @@
     It has not been checked against eclipse/nebula.
 - **Release verification passed on `master`** at `71314ab53a92` (the merge
   of #773, run 46413190604). It has not been re-run on later `master` commits,
-  so it does not cover #775 or #777 to #781.
+  so it does not cover #775, #777 to #781 or anything merged since (#774 and
+  #782 to #813).
+- **The merged `master` of 2026-12-04 has had no full widget run.** Apart
+  from #774, #791 and #799, the pull requests merged that day were each tested
+  on their own branch merged with `master` at `ece30322ec1b` (the merge of
+  #792), and then merged one after another; #774 and #799 were last tested on
+  older bases, and #791 was tested against `52654a2c2872`, whose merge with it
+  is exactly the final tree. On `master`, only `CodeQL` has run at
+  `52654a2c2872` (run 47295706583, green) and at the final `3750c92c830d`
+  (run 47322377983, green). See "Known issues and holds" in the 2026-12-04 section.
+- **Several pull requests merged on 2026-12-04 describe themselves as draft
+  or HOLD** in their title or description (for example #799, #804, #806 and
+  #808 to #813), and list gates that had not run when they were written. They
+  are listed below by what they change; the CI results that were observed are
+  given with them.
 
 ## Before you upgrade
 
@@ -74,6 +98,9 @@
     (`org.eclipse.swt [3.136.0,4.0.0)`) and `org.eclipse.terminal.control`
     `[1.2.0,2.0.0)`. For that reason, this repository's update site is built
     against an Eclipse 4.42 integration build (`I20261112-2300`).
+  - The build resolves GEF Classic (Draw2D) from the GEF Classic 3.30.0
+    release site, not from the moving `releases/latest` composite (#792,
+    #794).
   - The Grid, Gallery and VNC bundles still accept SWT 3.126 or later.
 - **API compatibility.** #754 compared the exported packages with the V3.4.0
   release jars using japicmp and found no binary- or source-incompatible change.
@@ -118,6 +145,8 @@ separate opt-in and is off by default (see "XViewer").
 #716, #729, #734, #744, #749 and #750 apply in viewport mode only; original
 mode keeps the stock code paths for them. #698 applies in both modes, except
 that forgetting the cells of released rows happens in viewport mode only.
+The later viewport-mode changes #787 and #790 are listed in "Changes merged
+from 2026-12-01 to 2026-12-04".
 
 ### Selection on a flat `SWT.VIRTUAL` Grid no longer creates an item per selected row
 
@@ -279,6 +308,9 @@ All three changes apply in viewport mode. Original mode
   - `XViewer.runPreComputePass(Supplier, Runnable)`;
   - `XViewer.isViewport()` and `getViewportMaterializedCount()`;
   - the class `XViewerViewportContentProvider`.
+- The later changes #796 and #797 (deferred SetData requests and the
+  `refreshColumn` walk) are listed in "Changes merged from 2026-12-01 to
+  2026-12-04".
 
 ## Other widgets
 
@@ -308,7 +340,11 @@ All three changes apply in viewport mode. Original mode
     data late in a rectangle threw `IOException` after part of the rectangle
     had already been written. The decoder now fills a temporary pixel patch
     first; #779 states that it is bounded to 64 MiB for a rectangle of the
-    maximum size, and that its memory cost has not been measured.
+    maximum size, and that its memory cost has not been measured. #783 later
+    removed that patch for RRE rectangles without subrectangles or with few
+    of them (see the 2026-12-04 section).
+  - The later VNC changes #783, #789, #799 and #808 are listed in "Changes
+    merged from 2026-12-01 to 2026-12-04".
 - **CWT and CDateTime (#753, #761, #766, #781):**
   - Tab now reaches a `VCanvas` panel from a native control through SWT's own
     traversal. A native control's Traverse listeners still see the Tab and can
@@ -336,6 +372,201 @@ All three changes apply in viewport mode. Original mode
     could be routed again and again, and the UI thread hung.
   - `DayEditorCalendarableItemControl` (CompositeTable) repaints only the arrow
     strip whose state changed.
+
+## Changes merged from 2026-12-01 to 2026-12-04
+
+Twenty-one pull requests were merged into `master` after #784: #774, #782, #783,
+#785, #787 to #792, #796, #799, #803, #804, #806 and #808 to #813.
+#782 and #785 were merged on 2026-12-01, the others on 2026-12-04. Unlike
+the widget sections above, this section also lists CI, build and test
+changes. #811 brought no change of its own to `master`, because its content
+had already arrived through #806 and #810. CI results are given for the pull
+request's last tested head, not for the merged `master` (see "Known issues
+and holds").
+
+### Additions
+
+- **DrawnBrowser game-style scrolling (#804).** A new opt-in class,
+  `DrawnBrowserGameScroller` (`pan`, `transform`, `fling`, `cancel`,
+  `isAnimating`, `close`), scrolls a `DrawnBrowser` through its existing
+  `setScrollY`. A fling decays on `Display.timerExec` and is cancelled when the
+  browser is disposed; `transform` pans by the gesture centroid and does not
+  apply scale or rotation. DrawnBrowser is still not part of any feature on
+  the update site.
+
+### Fixes
+
+- **VNC, Tight palettes (#789).** A Tight rectangle with more than two palette
+  colours is checked in full before any pixel is written, so a late
+  out-of-range palette index throws `IOException` and leaves the framebuffer
+  unchanged. Before, part of the rectangle could already have been written.
+- **VNC, stream sessions (#799).** `sendKey` on a stream session rejects the
+  X11 NoSymbol keysym (0) with `IllegalArgumentException` before writing to
+  the stream, as the socket client already did. The change was proposed in
+  #791 and reached `master` first through #799; #791 itself was merged later
+  the same day (see "Tests").
+- **VNC, input queue (#808).** When sending a queued input command throws an
+  unchecked exception (for example the NoSymbol rejection above), the input
+  dispatcher now closes and clears its queue and reports an `IOException`
+  (with the original exception as its cause) to its failure listener, as it
+  already did for I/O errors. Before, the sender thread could stop while the
+  queue kept accepting commands that were never sent.
+- **XViewer, deferred SetData requests (#797, merged through #796).** In an
+  `SWT.VIRTUAL` viewport, rows requested while their parent was being ordered
+  are no longer skipped when a callback orders another parent and drains that
+  parent's earlier requests. If a callback throws, the parent's remaining
+  waiting rows are delivered on the next lookup of its cached order instead of
+  being dropped. Delivery order and duplicate requests are kept.
+
+### Performance
+
+- **VNC, RRE rectangles (#783).** A valid RRE rectangle without subrectangles
+  is written straight to the framebuffer, and one with few subrectangles
+  (5 x count <= width x height) keeps them as five `int`s each instead of a
+  full-rectangle pixel patch. Dense rectangles keep the patch, and invalid
+  data still leaves the framebuffer unchanged. #783 measured, on one host with
+  `ThreadMXBean` (not JMH), 8,294,504 allocated bytes per valid 1920 x 1080
+  RRE frame with 0 or 1 subrectangles before, and 91 or 131 bytes after.
+- **Grid, row offsets (#787, viewport mode).** `GridRowExtents.extentOfRank`
+  finds a row and its pixel offset in one Fenwick-tree descent instead of two.
+  #787 reports operation counts only and claims no timing.
+- **Grid, created items (#790, viewport mode).** Walking or clearing the
+  items of a Grid with unread rows skips subtrees that hold no created item;
+  the dense path is unchanged, and a clear still detaches items in row order
+  before releasing them. In #790's Java model (65,536 rows, a stand-in for
+  `GridItem`, not native UI): a sparse four-item walk went from 182.9 to
+  0.47 microseconds and a four-item clear from 184.7 to 1.8 microseconds; a
+  dense walk stayed at about 183 microseconds. Appending unread rows (153.4 to
+  167.2 ns per row) and dense binding (17.5 to 30.4 ns per item) became
+  slower.
+- **XViewer `refreshColumn` (#796, viewport mode).** It now walks only the
+  root rows that were created, word by word over the existing bitset, instead
+  of testing every root index; `getViewportMaterializedCount()` returns a
+  maintained count instead of counting bits. No timing is claimed.
+
+### CI and build
+
+- **GEF Classic target (#792).** The parent POM now uses the GEF Classic 3.29.0
+  release site. The `releases/latest` composite pointed to a missing 3.30.0
+  child and stopped the Tycho build before the widget tests.
+- **GEF Classic 3.30.0 (#794).** The parent POM now uses the published GEF
+  Classic 3.30.0 release site, which replaces the 3.29.0 pin from #792.
+- **`VNC Java 21 wire-protocol JUnit`** now runs 16 existing RFB suites and
+  requires at least 107 executed tests with no failures, errors or skips,
+  including the named atomicity, NoSymbol and dispatcher tests:
+  - #782 added the existing `RfbTileDecoderTest`;
+  - #789 added `RfbTightDecoderTest` and nine more existing suites;
+  - #799 and #808 raised the minimum to 105 and then 107 tests;
+  - #809 uses the runner's preinstalled Maven 3.9 or 3.10 instead of
+    downloading Maven, after that download failed with HTTP 429;
+  - #813 also starts the job for changes to `maven.yaml`, the parent POM and
+    CompositeTable.
+- **`Java CI with Maven`, native job:**
+  - #799 runs a loopback-only x11vnc server so that `RfbRealServerTest` runs,
+    and fails if that test is missing, skipped or failed;
+  - #806 downloads Maven 3.9.11 from two Apache mirrors and checks its
+    SHA-512 before unpacking it, replacing the download that failed with
+    HTTP 429;
+  - #812 moves the x11vnc server out of the all-widget run into a separate
+    Xvfb session that runs only the VNC module, and requires at least 120 VNC
+    tests there with no failures, errors or skips. A failure in any widget
+    still fails the job;
+  - #804 requires `DrawnBrowserGameScrollerTest` in the DrawnBrowser reports.
+- **New workflows:** `Grid DOOP Fenwick actual-owner JUnit4 Java 17/21`
+  (#787) and `Nebula game-style scroll adapter (Java 21)`, a standalone check
+  that uses test stubs instead of SWT (#804).
+- **`SWT current-source full original AllTests GTK3`** builds a newer pinned
+  SWT commit and checks its source digests and a set of required SWT tests
+  (#804).
+- **`Cross-repo SWT DOOP sparse storage Java 21`** accepts only a report with
+  exactly the seven `Test_VirtualItemStorage` methods, with no extra,
+  duplicate, failed or skipped cases (#788).
+- **`Original CDateTime native Spinner stepper acceptance`** requires each of
+  the four Spinner tests exactly once (#785).
+- **`Nebula Terminal and RFB/VNC contracts`** selects its v2 source snapshot
+  (#774). Its first job still needs a read credential that the runs do not
+  have.
+
+### Tests
+
+- **Headless NoSymbol contract for stream sessions (#791).** After its
+  branch was merged with `master` (which already carried its stream-session and wire-test
+  changes through #799), #791 adds the headless RFB contract for the stream
+  session's NoSymbol refusal (`nebula-rfb-headless.yml`,
+  `HeadlessRfbContracts`). Its merge was checked with the headless step
+  (9 passed) and the 16 wire suites (107/107) run locally. On the merged tree
+  the ubuntu-24.04 headless job passed (job 145004733153,
+  `NEBULA_RFB_HEADLESS=PASSED 9`) and CodeQL passed on the `master` push
+  (run 47322377983); the macOS and Windows headless jobs, Java CI with Maven
+  and the pull-request CodeQL run were still queued at 2026-12-04 16:45Z.
+- **`SpinnerTests` no longer depend on the date (#785).** The test uses a
+  fixed June date in UTC with the US locale and pattern. The new
+  `testSpinnerMonthWrapSelection` checks with native clicks that December
+  increments to January of the same year and back, as the default
+  `Calendar.roll` behaviour does. On 1 December the old test failed in CI.
+  `CDateTime` itself is unchanged.
+- **`CompositeTableViewport_Test.editorStateSurvivesScrollingAwayAndBack`**
+  now waits up to 4 seconds for the exact pixel digest after the editor
+  scrolls back, and still fails if it differs (#810).
+- **Workflow pin check (#803).** A new Python test checks that every workflow
+  that calls the shared Eclipse parent preparer checks out the SWT commit that
+  the preparer expects.
+- **New regression tests with the changes above:** `RfbTileDecoderTest` +4
+  (#783), `RfbAdvancedEncodingsTest` +2 (#789), `RfbProtocolTest` +1 (#799)
+  and +2 (#808), `GridRowExtents_Test` +1 (#787), `GridRowTree_Test` +2 (#790),
+  `XViewerViewport_Test` +3 (#796, #797) and `DrawnBrowserGameScrollerTest`
+  (#804).
+- **Results observed on the pull requests' last heads:**
+  - #813 (`Java CI with Maven` run 47269034965): the full GTK3 widget job
+    passed, including `CompositeTableViewport_Test` 2/2, and its isolated VNC
+    run passed 120 tests with no failures or skips, including
+    `RfbRealServerTest` against the loopback x11vnc server. The wire job ran
+    107/107 (run 47269034970), and `Nebula RFB headless contracts` passed on
+    ubuntu-24.04, windows-2025 and macos-15 (run 47269035035).
+  - #796 (run 47293469268): both `Java CI with Maven` jobs passed;
+    `XViewerViewport_Test` ran 10/10, including the new packed-root and
+    nested-drain tests.
+  - #787 and #790: `Nebula Grid viewport contracts (GTK3)` passed in both
+    modes (runs 47268645244 and 47268705391), as did the Java 17 and 21 jobs
+    of `Grid DOOP Fenwick` (run 47268645174) and `GridRowTree headless Java
+    compatibility` (run 47268705389).
+  - #785: `Original CDateTime native Spinner stepper acceptance` ran 4/4
+    (run 46579275593).
+  - #804: the native GTK3 job ran `DrawnBrowserGameScrollerTest` 1/1 (run
+    47268799116).
+  - On pushes to `master`: `Cross-repo SWT DOOP sparse storage Java 21` passed
+    after #788 (run 47292605783) and the game-style scroll adapter check passed
+    after #804 (run 47294354251).
+
+### Known issues and holds
+
+- **No full run on the merged `master`.** See "Open before release". Release
+  verification was last run on `71314ab53a92` (#773).
+- **`CompositeTableViewport_Test.editorStateSurvivesScrollingAwayAndBack`
+  failed intermittently** in the full GTK3 widget job before #810: on the last
+  heads of #787, #806 and #808 it failed on the final pixel digest, while it
+  passed on others (for example #783 and #796). With #810's change it passed
+  on the heads of #811, #812 and #813. #812 states that moving the x11vnc
+  server out of the all-widget run is not proven to be the cause.
+- **Other failures on last heads:** `LocaleTests.testTextUpdatedAfterSetLocale`
+  (CDateTime) had one error on #788's head; the native job of #790 stopped at
+  the Maven 3.9.11 setup and that of #810 while building the pinned SWT GTK3
+  distribution; #808's wire job stopped at an HTTP 429 Maven download, which
+  #809 addressed; `remote-browser-cpu-junit` on #813's head could not resolve
+  `maven-clean-plugin` 3.5.0 from Maven Central.
+- **SWT AllTests at the newer pin** failed on #804's head (run 47268799074):
+  7,568 tests, 1 failure
+  (`Test_org_eclipse_swt_widgets_Table.test_virtualGtkBoundedTableProviderRemovalClearsRendererIterLeases`),
+  519 skipped. This is an SWT test, not a Nebula widget test.
+- **`Nebula Terminal and RFB/VNC contracts`** still stops in its first job for
+  the missing read credential on every head, so its SWT receiver, VNC and
+  Terminal jobs are skipped.
+- **Not qualified:** native Win32 and Cocoa runs and pixels for the VNC
+  changes, and interoperability with a live encrypted VNC server (#799, #811
+  to #813). `RfbRealServerTest` runs only on GTK3/X11 against a loopback
+  x11vnc server.
+- **DrawnBrowser game scrolling (#804)** claims no mobile device, SDL3/JNI,
+  Android or iOS support.
 
 ## Versions
 
@@ -402,7 +633,11 @@ Set in #754 from a japicmp comparison against the V3.4.0 release jars
     rows, so an `SWT.VIRTUAL` XViewer tree gets `SetData` for the rows in that
     band as well (#778).
 
-## Test status at the time of writing
+## Test status as of 2026-12-01
+
+This section describes `master` at `40a3803846b7` (the merge of #781). For
+the pull requests merged from 2026-12-01 to 2026-12-04, see the "Tests" and
+"Known issues and holds" parts of that section.
 
 - **`Java CI with Maven`** (jobs "Java 21 compile" and
   "remote-browser-cpu-junit"): green on run 46540549248 (2026-11-30). That run
@@ -413,7 +648,8 @@ Set in #754 from a japicmp comparison against the V3.4.0 release jars
   The workflow runs on pull requests, not on pushes to `master`. `CodeQL` is
   green on the `master` push of #781 (run 46545643424).
   `Cross-repo SWT DOOP sparse storage Java 21` was green on the `master` push
-  after #767 (run 46335722855) and has not run on `master` since.
+  after #767 (run 46335722855) and did not run on `master` again until the
+  push after #788 on 2026-12-04 (run 47292605783, green).
 - **`Nebula release verification`** runs every active widget test module with
   failures fatal, on dispatch or on pushes to `release/**`.
   - On `master` at `71314ab53a92` (the merge of #773, run 46413190604,
@@ -450,7 +686,9 @@ Set in #754 from a japicmp comparison against the V3.4.0 release jars
   The test now maps the point through the Spinner's parent and clicks only
   once SWT reports the Spinner under the pointer. The GTK3
   `Spinner.toDisplay` and `Display.map` behaviour itself is unchanged and is
-  left to the SWT owner.
+  left to the SWT owner. On 1 December the same test failed for a different
+  reason, its dependence on the current date; #785 fixed that (see the
+  2026-12-04 section).
 - **`Original CDateTime native Spinner stepper acceptance`** now builds SWT at
   `5b210df8be08` (#773), the commit that the shared receiver script
   expects. #770 had moved that script's pin without updating this workflow.
