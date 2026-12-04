@@ -32,7 +32,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for file in RfbConnection.java RfbFramebuffer.java RfbClient.java RfbTileDecoder.java RfbHextileDecoder.java RfbTightDecoder.java RfbCursorDecoder.java RfbVeNCrypt.java RfbViewportInput.java; do
+          for file in RfbConnection.java RfbFramebuffer.java RfbClient.java RfbTileDecoder.java RfbHextileDecoder.java RfbTightDecoder.java RfbCursorDecoder.java RfbVeNCrypt.java RfbViewportInput.java RfbInputDispatcher.java; do
             test -f "widgets/vnc/org.eclipse.nebula.widgets.vnc/src/org/eclipse/nebula/widgets/vnc/$file"
           done
           mkdir -p "$RUNNER_TEMP/vnc-wire-junit"
@@ -74,6 +74,7 @@ jobs:
                       <include>org/eclipse/nebula/widgets/vnc/RfbCursorDecoder.java</include>
                       <include>org/eclipse/nebula/widgets/vnc/RfbVeNCrypt.java</include>
                       <include>org/eclipse/nebula/widgets/vnc/RfbViewportInput.java</include>
+                      <include>org/eclipse/nebula/widgets/vnc/RfbInputDispatcher.java</include>
                     </includes>
                     <testIncludes>
                       <testInclude>org/eclipse/nebula/widgets/vnc/RfbConnectionTest.java</testInclude>
@@ -158,6 +159,11 @@ jobs:
           if required_nosymbol - methods.get('RfbProtocolTest', set()):
               raise SystemExit('RFB_WIRE_HOLD missing X11 NoSymbol regression: '
                                +str(sorted(required_nosymbol - methods.get('RfbProtocolTest', set()))))
+          required_dispatcher = {'dispatcherNoSymbolErrorClosesQueueAndNotifies',
+                                 'dispatcherTransportErrorClosesQueueAndNotifies'}
+          if required_dispatcher - methods.get('RfbProtocolTest', set()):
+              raise SystemExit('RFB_WIRE_HOLD missing dispatcher failure methods: '
+                               + str(sorted(required_dispatcher - methods.get('RfbProtocolTest', set()))))
           mandatory = {
               'RfbClientAdvancedTest': {'tlsDoesNotDowngradeToPlaintext'},
               'RfbCursorDecoderTest': {'truncatedRichAndXCursorPayloadsFailClosed'},
@@ -170,8 +176,8 @@ jobs:
               if required - methods.get(suite, set()):
                   raise SystemExit('RFB_WIRE_HOLD missing mandatory '+suite+' methods: '
                                    +str(sorted(required - methods.get(suite,set()))))
-          if (min(found.values()) < 1 or sum(found.values()) < 105
-                  or found['RfbProtocolTest'] < 8 or found['RfbTileDecoderTest'] < 14
+          if (min(found.values()) < 1 or sum(found.values()) < 107
+                  or found['RfbProtocolTest'] < 10 or found['RfbTileDecoderTest'] < 14
                   or found['RfbTightDecoderTest'] < 8
                   or found['RfbAdvancedEncodingsTest'] < 16
                   or found['RfbClientAdvancedTest'] < 8

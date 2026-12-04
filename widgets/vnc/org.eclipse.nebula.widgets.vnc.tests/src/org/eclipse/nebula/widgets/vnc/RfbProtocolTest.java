@@ -2,6 +2,8 @@
 package org.eclipse.nebula.widgets.vnc;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -10,6 +12,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.nio.charset.StandardCharsets;
 import org.junit.Test;
 
@@ -177,6 +184,64 @@ public final class RfbProtocolTest {
 
             client.close();
             assertThrows(IOException.class, () -> client.sendKey(true, 0));
+        }
+    }
+
+
+    @Test
+    public void dispatcherNoSymbolErrorClosesQueueAndNotifies() throws Exception {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        AtomicReference<IOException> observed = new AtomicReference<>();
+        CountDownLatch notified = new CountDownLatch(1);
+        try (RfbClient client = RfbClient.open(
+                    new ByteArrayInputStream(scriptedServer(1, 2, 1, new byte[0])),
+                    output, true);
+             RfbInputDispatcher sender = new RfbInputDispatcher(client, problem -> {
+                 observed.set(problem);
+                 notified.countDown();
+             })) {
+            int before = output.size();
+            assertTrue(sender.offerKey(true, 0));
+            assertTrue("Runtime error should reach listener",
+                    notified.await(5, TimeUnit.SECONDS));
+            assertNotNull(observed.get());
+            assertTrue(observed.get().getCause() instanceof IllegalArgumentException);
+            assertFalse("Dead input worker must reject new commands",
+                    sender.offerKey(true, 0x41));
+            assertEquals(before, output.size());
+        }
+    }
+
+    @Test
+    public void dispatcherTransportErrorClosesQueueAndNotifies() throws Exception {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        AtomicBoolean failWrites = new AtomicBoolean(false);
+        OutputStream sink = new OutputStream() {
+            @Override public void write(int value) throws IOException {
+                if (failWrites.get()) {
+                    throw new IOException("injected RFB write failure");
+                }
+                output.write(value);
+            }
+        };
+        AtomicReference<IOException> observed = new AtomicReference<>();
+        CountDownLatch notified = new CountDownLatch(1);
+        try (RfbClient client = RfbClient.open(
+                    new ByteArrayInputStream(scriptedServer(1, 2, 1, new byte[0])),
+                    sink, true);
+             RfbInputDispatcher sender = new RfbInputDispatcher(client, problem -> {
+                 observed.set(problem);
+                 notified.countDown();
+             })) {
+            int before = output.size();
+            failWrites.set(true);
+            assertTrue(sender.offerKey(true, 0x41));
+            assertTrue("I/O error should reach listener",
+                    notified.await(5, TimeUnit.SECONDS));
+            assertNotNull(observed.get());
+            assertEquals("injected RFB write failure", observed.get().getMessage());
+            assertFalse(sender.offerPointer(1, 0, 0));
+            assertEquals(before, output.size());
         }
     }
 
