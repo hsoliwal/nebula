@@ -149,6 +149,60 @@ public final class RfbHextileDecoderTest {
         }
     }
 
+    @Test public void lateInvalidHextileTileLeavesEntireRectangleUnchanged() throws Exception {
+        byte[] payload = packet(out -> {
+            out.writeByte(2); rgb(out, RED); // valid first 16x1 tile
+            out.writeByte(0x20);              // invalid second tile
+        });
+        int[] frame = new int[17];
+        Arrays.fill(frame, 0x777777);
+        int[] before = frame.clone();
+        assertThrows(IOException.class, () -> decode(payload, frame, 17, 0, 0, 17, 1));
+        assertArrayEquals("Hextile must not commit a valid tile before later failure", before, frame);
+    }
+
+    @Test public void truncatedSecondRawTileLeavesEntireRectangleUnchanged() throws Exception {
+        byte[] payload = packet(out -> {
+            out.writeByte(0xff); // Raw ignores irrelevant flag bits
+            for (int i = 0; i < 16; i++) rgb(out, RED);
+            out.writeByte(1);    // second Raw tile is truncated
+            out.writeByte(0x42);
+        });
+        int[] frame = new int[17];
+        Arrays.fill(frame, 0x777777);
+        int[] before = frame.clone();
+        assertThrows(IOException.class, () -> decode(payload, frame, 17, 0, 0, 17, 1));
+        assertArrayEquals("Truncated second tile must roll back the full rectangle", before, frame);
+    }
+
+    @Test public void invalidColoredSubrectangleLeavesBackgroundUncommitted() throws Exception {
+        byte[] payload = packet(out -> {
+            out.writeByte(26); rgb(out, RED); // background and colored subrectangle
+            out.writeByte(1); rgb(out, GREEN);
+            out.writeByte(0x10); out.writeByte(0); // x=1 outside a 1x1 tile
+        });
+        int[] frame = {0x777777};
+        int[] before = frame.clone();
+        assertThrows(IOException.class, () -> decode(payload, frame, 1, 0, 0, 1, 1));
+        assertArrayEquals("Malformed subrectangle must leave background untouched", before, frame);
+    }
+
+    @Test public void emptyMaximumFrameFailsCheckedUnderConstrainedHeap() throws Exception {
+        // This method is also exercised in an independent -Xmx128m fork.
+        // Never clone a second 64 MiB baseline framebuffer in the assertion.
+        final int pixels = 16_777_216;
+        final int sentinel = 0x777777;
+        int[] framebuffer = new int[pixels];
+        Arrays.fill(framebuffer, sentinel);
+        assertThrows(IOException.class, () ->
+                decode(new byte[0], framebuffer, 4096, 0, 0, 4096, 4096));
+        for (int value : framebuffer) {
+            if (value != sentinel) {
+                throw new AssertionError("Empty Hextile update modified original framebuffer");
+            }
+        }
+    }
+
     private static void decode(byte[] bytes, int[] frame, int stride,
             int x, int y, int w, int h) throws IOException {
         RfbHextileDecoder.decode(new DataInputStream(new ByteArrayInputStream(bytes)),
