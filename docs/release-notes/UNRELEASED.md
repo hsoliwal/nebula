@@ -59,9 +59,9 @@
   on their own branch merged with `master` at `ece30322ec1b` (the merge of
   #792), and then merged one after another; #774 and #799 were last tested on
   older bases, and #791 was tested against `52654a2c2872`, whose merge with it
-  is exactly the final tree. Only `CodeQL` has run on `master`: green on
-  `52654a2c2872` (run 47295706583) and on the final `3750c92c830d` (run
-  47322377983). See "Known issues and holds" in the 2026-12-04 section.
+  is exactly the final tree. On `master`, only `CodeQL` has run at
+  `52654a2c2872` (run 47295706583, green) and at the final `3750c92c830d`
+  (run 47322377983, green). See "Known issues and holds" in the 2026-12-04 section.
 - **Several pull requests merged on 2026-12-04 describe themselves as draft
   or HOLD** in their title or description (for example #799, #804, #806 and
   #808 to #813), and list gates that had not run when they were written. They
