@@ -51,10 +51,17 @@ final class RfbInputDispatcher implements AutoCloseable {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } catch (IOException failure) {
-            closed = true;
-            queue.clear();
-            onFailure.accept(failure);
+            fail(failure);
+        } catch (RuntimeException failure) {
+            // Never leave a live-looking queue after a rejected client command.
+            fail(new IOException("RFB input dispatcher failed", failure));
         }
+    }
+
+    private void fail(IOException failure) {
+        closed = true;
+        queue.clear();
+        onFailure.accept(failure);
     }
 
     @Override
