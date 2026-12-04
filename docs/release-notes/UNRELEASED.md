@@ -18,8 +18,11 @@
 >     (#784): #774 and 20 numbers from #782 to #813, listed there. It also
 >     lists CI, build and test changes, and the DrawnBrowser addition of
 >     #804.
->   - #756, #757, #763, #795 and #798 were merged into other branches and are
->     not on `master`. #797 was merged into the branch of #796 and reached
+>   - The section "Pending: not yet merged into `master`" covers the open
+>     pull request #794.
+>   - #756, #757, #763 and #795 were merged into other branches and are not
+>     on `master`. #797 was merged into the branch of #796 and reached
+>     `master` with it. #798 was merged into the branch of #794 and reaches
 >     `master` with it.
 > - GitHub counts 752 merged pull requests in this fork as of 2026-12-04
 >   (including #813 and #791), some of them merged into other branches. Earlier changes
@@ -98,9 +101,10 @@
     (`org.eclipse.swt [3.136.0,4.0.0)`) and `org.eclipse.terminal.control`
     `[1.2.0,2.0.0)`. For that reason, this repository's update site is built
     against an Eclipse 4.42 integration build (`I20261112-2300`).
-  - The build resolves GEF Classic (Draw2D) from the GEF Classic 3.30.0
-    release site, not from the moving `releases/latest` composite (#792,
-    #794).
+  - The build resolves GEF Classic (Draw2D) from a pinned GEF Classic release
+    site, not from the moving `releases/latest` composite: 3.29.0 on `master`
+    (#792), and 3.30.0 once #794 is merged (see "Pending: not yet merged into
+    `master`").
   - The Grid, Gallery and VNC bundles still accept SWT 3.126 or later.
 - **API compatibility.** #754 compared the exported packages with the V3.4.0
   release jars using japicmp and found no binary- or source-incompatible change.
@@ -446,11 +450,11 @@ and holds").
 
 ### CI and build
 
-- **GEF Classic target (#792).** The parent POM now uses the GEF Classic 3.29.0
-  release site. The `releases/latest` composite pointed to a missing 3.30.0
-  child and stopped the Tycho build before the widget tests.
-- **GEF Classic 3.30.0 (#794).** The parent POM now uses the published GEF
-  Classic 3.30.0 release site, which replaces the 3.29.0 pin from #792.
+- **GEF Classic target (#792).** #792 pinned the parent POM to the GEF Classic
+  3.29.0 release site, because the `releases/latest` composite pointed to a
+  missing 3.30.0 child and stopped the Tycho build before the widget tests.
+  This is the pin on `master`. The open pull request #794 replaces it with the
+  published 3.30.0 release site (see "Pending: not yet merged into `master`").
 - **`VNC Java 21 wire-protocol JUnit`** now runs 16 existing RFB suites and
   requires at least 107 executed tests with no failures, errors or skips,
   including the named atomicity, NoSymbol and dispatcher tests:
@@ -567,6 +571,27 @@ and holds").
   x11vnc server.
 - **DrawnBrowser game scrolling (#804)** claims no mobile device, SDL3/JNI,
   Android or iOS support.
+
+## Pending: not yet merged into `master`
+
+These changes are on the branch of the open pull request #794. They reach
+`master` only when #794 is merged.
+
+### CI and build
+
+- **GEF Classic 3.30.0 (#794).** The parent POM uses the published GEF
+  Classic 3.30.0 release site, which replaces the 3.29.0 pin from #792.
+- **New workflow `Native pinned-header pixel diagnostic — not a release gate`
+  (#798, merged into the branch of #794).** The file
+  `.github/workflows/native-pinned-header-diagnostic-20261201.yml` runs the
+  VNC and Terminal native JUnit4 tests under GTK3 on Xvfb, the VNC tests
+  against a loopback x11vnc server. It requires each widget's pinned-header
+  real-screen test to run exactly once, and the whole run to have no
+  failures, errors or skips. It is a diagnostic, not a release gate. It runs
+  on `workflow_dispatch` and on pull requests that change the workflow file.
+  It downloads the GTK3 SWT receiver artifact `nebula-terminal-vnc-pinned-swt`
+  from run 46364431997. That artifact expires on 2026-12-30; after that date
+  the workflow cannot run until it names a newer run.
 
 ## Versions
 
