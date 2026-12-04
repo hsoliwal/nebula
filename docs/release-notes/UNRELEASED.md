@@ -4,7 +4,7 @@
 > release name, the update site or a date. Bundle and feature versions are set
 > in #754 (see "Versions").
 >
-> - Checked against `master` at `52654a2c2872` (merge of #796, 2026-12-04).
+> - Checked against `master` at `3750c92c830d` (merge of #791, 2026-12-04).
 > - Covers the pull requests merged into `master` from #653 to #813
 >   (2026-11-24 to 2026-12-04).
 >   - The sections up to "Other widgets" cover #653 to #781 (merged up to
@@ -14,15 +14,15 @@
 >     carries #659 and #660; #684; #725) are not listed, because DrawnBrowser
 >     is not part of any feature on the update site.
 >   - The section "Changes merged from 2026-12-01 to 2026-12-04" covers the
->     20 pull requests merged into `master` after this file's last update
->     (#784): #774 and 19 numbers from #782 to #813, listed there. It also
+>     21 pull requests merged into `master` after this file's last update
+>     (#784): #774 and 20 numbers from #782 to #813, listed there. It also
 >     lists CI, build and test changes, and the DrawnBrowser addition of
 >     #804.
 >   - #756, #757, #763, #795 and #798 were merged into other branches and are
 >     not on `master`. #797 was merged into the branch of #796 and reached
 >     `master` with it.
-> - GitHub counts 751 merged pull requests in this fork as of 2026-12-04
->   (including #813), some of them merged into other branches. Earlier changes
+> - GitHub counts 752 merged pull requests in this fork as of 2026-12-04
+>   (including #813 and #791), some of them merged into other branches. Earlier changes
 >   are not itemised here.
 > - Measured numbers are copied from the pull request that made the change.
 >   Unless a line says otherwise, they come from the author's local runs on
@@ -58,8 +58,8 @@
   from #774 and #799, the pull requests merged that day were each tested on
   their own branch merged with `master` at `ece30322ec1b` (the merge of
   #792), and then merged one after another; #774 and #799 were last tested on
-  older bases. Only `CodeQL` ran on the final `master` (`52654a2c2872`, run
-  47295706583, green). See "Known issues and holds" in the 2026-12-04 section.
+  older bases. Only `CodeQL` ran on `master` at `52654a2c2872` (run 47295706583,
+  green); #791 was merged after that (`3750c92c830d`). See "Known issues and holds" in the 2026-12-04 section.
 - **Several pull requests merged on 2026-12-04 describe themselves as draft
   or HOLD** in their title or description (for example #799, #804, #806 and
   #808 to #813), and list gates that had not run when they were written. They
@@ -372,8 +372,8 @@ All three changes apply in viewport mode. Original mode
 
 ## Changes merged from 2026-12-01 to 2026-12-04
 
-Twenty pull requests were merged into `master` after #784: #774, #782, #783,
-#785, #787 to #790, #792, #796, #799, #803, #804, #806 and #808 to #813.
+Twenty-one pull requests were merged into `master` after #784: #774, #782, #783,
+#785, #787 to #792, #796, #799, #803, #804, #806 and #808 to #813.
 #782 and #785 were merged on 2026-12-01, the others on 2026-12-04. Unlike
 the widget sections above, this section also lists CI, build and test
 changes. #811 brought no change of its own to `master`, because its content
@@ -400,7 +400,8 @@ and holds").
 - **VNC, stream sessions (#799).** `sendKey` on a stream session rejects the
   X11 NoSymbol keysym (0) with `IllegalArgumentException` before writing to
   the stream, as the socket client already did. The change was proposed in
-  #791, which is still open, and reached `master` through #799.
+  #791 and reached `master` first through #799; #791 itself was merged later
+  the same day (see "Tests").
 - **VNC, input queue (#808).** When sending a queued input command throws an
   unchecked exception (for example the NoSymbol rejection above), the input
   dispatcher now closes and clears its queue and reports an `IOException`
@@ -483,6 +484,13 @@ and holds").
 
 ### Tests
 
+- **Headless NoSymbol contract for stream sessions (#791).** After its
+  branch was merged with `master` (which already carried its socket and wire
+  changes through #799), #791 adds the headless RFB contract for the stream
+  session's NoSymbol refusal (`nebula-rfb-headless.yml`,
+  `HeadlessRfbContracts`). Its merge was checked with the headless step
+  (9 passed) and the 16 wire suites (107/107) run locally; no CI run on the
+  merged head is recorded.
 - **`SpinnerTests` no longer depend on the date (#785).** The test uses a
   fixed June date in UTC with the US locale and pattern. The new
   `testSpinnerMonthWrapSelection` checks with native clicks that December
