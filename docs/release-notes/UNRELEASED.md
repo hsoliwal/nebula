@@ -4,9 +4,9 @@
 > release name, the update site or a date. Bundle and feature versions are set
 > in #754 (see "Versions").
 >
-> - Checked against `master` at `3750c92c830d` (merge of #791, 2026-12-04).
-> - Covers the pull requests merged into `master` from #653 to #813
->   (2026-11-24 to 2026-12-04).
+> - Checked against `master` at `e30118ad1039` (merge of #794, 2026-12-05).
+> - Covers the pull requests merged into `master` from #653 to #815
+>   (2026-11-24 to 2026-12-05).
 >   - The sections up to "Other widgets" cover #653 to #781 (merged up to
 >     2026-12-01) that change shipped widget code, and the version changes of
 >     #754. For those pull requests, the ones that change only tests, CI or
@@ -18,11 +18,13 @@
 >     (#784): #774 and 20 numbers from #782 to #813, listed there. It also
 >     lists CI, build and test changes, and the DrawnBrowser addition of
 >     #804.
->   - The section "Pending: not yet merged into `master`" covers the open
->     pull request #794.
+>   - The section "Merged after the 2026-12-04 checkpoint" covers the pull
+>     requests merged into `master` after `3750c92c830d`: #814 (2026-12-04)
+>     and #794 (2026-12-05), with the workflow that #798 added. #815, merged
+>     before #814, is this file's previous update and changes nothing else.
 >   - #756, #757, #763 and #795 were merged into other branches and are not
 >     on `master`. #797 was merged into the branch of #796 and reached
->     `master` with it. #798 was merged into the branch of #794 and reaches
+>     `master` with it. #798 was merged into the branch of #794 and reached
 >     `master` with it.
 > - GitHub counts 752 merged pull requests in this fork as of 2026-12-04
 >   (including #813 and #791), some of them merged into other branches. Earlier changes
@@ -56,18 +58,21 @@
 - **Release verification passed on `master`** at `71314ab53a92` (the merge
   of #773, run 46413190604). It has not been re-run on later `master` commits,
   so it does not cover #775, #777 to #781 or anything merged since (#774 and
-  #782 to #813).
+  #782 to #815).
 - **The merged `master` of 2026-12-04 has had no full widget run.** Apart
   from #774, #791 and #799, the pull requests merged that day were each tested
   on their own branch merged with `master` at `ece30322ec1b` (the merge of
   #792), and then merged one after another; #774 and #799 were last tested on
   older bases, and #791 was tested against `52654a2c2872`, whose merge with it
-  is exactly the final tree. On `master`, only `CodeQL` has run at
-  `52654a2c2872` (run 47295706583, green) and at the final `3750c92c830d`
-  (run 47322377983, green). See "Known issues and holds" in the 2026-12-04 section.
+  is exactly the tree of `3750c92c830d`. On `master`, only `CodeQL` has run
+  at `52654a2c2872` (run 47295706583, green), at `3750c92c830d` (run
+  47322377983, green), at `138f482291e8` (the merge of #814, run
+  47426607782, green) and at `e30118ad1039` (the merge of #794, run
+  47472891202, green). See "Known issues and holds" in the 2026-12-04
+  section.
 - **Several pull requests merged on 2026-12-04 describe themselves as draft
   or HOLD** in their title or description (for example #799, #804, #806 and
-  #808 to #813), and list gates that had not run when they were written. They
+  #808 to #814), and list gates that had not run when they were written. They
   are listed below by what they change; the CI results that were observed are
   given with them.
 
@@ -101,10 +106,9 @@
     (`org.eclipse.swt [3.136.0,4.0.0)`) and `org.eclipse.terminal.control`
     `[1.2.0,2.0.0)`. For that reason, this repository's update site is built
     against an Eclipse 4.42 integration build (`I20261112-2300`).
-  - The build resolves GEF Classic (Draw2D) from a pinned GEF Classic release
-    site, not from the moving `releases/latest` composite: 3.29.0 on `master`
-    (#792), and 3.30.0 once #794 is merged (see "Pending: not yet merged into
-    `master`").
+  - The build resolves GEF Classic (Draw2D) from the pinned GEF Classic 3.30.0
+    release site, not from the moving `releases/latest` composite (#794, which
+    replaced the 3.29.0 pin from #792).
   - The Grid, Gallery and VNC bundles still accept SWT 3.126 or later.
 - **API compatibility.** #754 compared the exported packages with the V3.4.0
   release jars using japicmp and found no binary- or source-incompatible change.
@@ -453,8 +457,8 @@ and holds").
 - **GEF Classic target (#792).** #792 pinned the parent POM to the GEF Classic
   3.29.0 release site, because the `releases/latest` composite pointed to a
   missing 3.30.0 child and stopped the Tycho build before the widget tests.
-  This is the pin on `master`. The open pull request #794 replaces it with the
-  published 3.30.0 release site (see "Pending: not yet merged into `master`").
+  #794 later replaced it with the published 3.30.0 release site (see "Merged
+  after the 2026-12-04 checkpoint").
 - **`VNC Java 21 wire-protocol JUnit`** now runs 16 existing RFB suites and
   requires at least 107 executed tests with no failures, errors or skips,
   including the named atomicity, NoSymbol and dispatcher tests:
@@ -572,17 +576,33 @@ and holds").
 - **DrawnBrowser game scrolling (#804)** claims no mobile device, SDL3/JNI,
   Android or iOS support.
 
-## Pending: not yet merged into `master`
+## Merged after the 2026-12-04 checkpoint
 
-These changes are on the branch of the open pull request #794. They reach
-`master` only when #794 is merged.
+Two pull requests were merged into `master` after `3750c92c830d`: #814 on
+2026-12-04 and #794 on 2026-12-05. #798 had been merged into the branch of
+#794 and reached `master` with it. #815, merged before #814, updated this
+file only.
+
+### Fixes
+
+- **VNC, Hextile rectangles (#814).** The Hextile decoder no longer changes
+  the caller's framebuffer when a rectangle turns out to be invalid. Before,
+  valid early tiles were written directly, so an `IOException` from a later,
+  invalid or truncated tile left those pixels changed. Now the decoder keeps
+  the decoded tiles until the whole rectangle has been read and only then
+  writes them. It records the tiles as a list up to an estimated 512 KiB and
+  then switches to one private array for the rectangle, which can still take
+  up to 64 MiB for the largest allowed rectangle (16,777,216 pixels). No
+  public or package-private signature changed. #814 states that the 32-bpp
+  RGB output and the carry of flags and colours from tile to tile are
+  unchanged.
 
 ### CI and build
 
 - **GEF Classic 3.30.0 (#794).** The parent POM uses the published GEF
   Classic 3.30.0 release site, which replaces the 3.29.0 pin from #792.
 - **New workflow `Native pinned-header pixel diagnostic — not a release gate`
-  (#798, merged into the branch of #794).** The file
+  (#798, reached `master` with #794).** The file
   `.github/workflows/native-pinned-header-diagnostic-20261201.yml` runs the
   VNC and Terminal native JUnit4 tests under GTK3 on Xvfb, the VNC tests
   against a loopback x11vnc server. It requires each widget's pinned-header
@@ -592,6 +612,33 @@ These changes are on the branch of the open pull request #794. They reach
   It downloads the GTK3 SWT receiver artifact `nebula-terminal-vnc-pinned-swt`
   from run 46364431997. That artifact expires on 2026-12-30; after that date
   the workflow cannot run until it names a newer run.
+- **`VNC Java 21 wire-protocol JUnit` (#814)** requires the four new
+  `RfbHextileDecoderTest` methods and at least 111 executed tests (107 + 4).
+  A new step then runs `RfbHextileDecoderTest` again in a separate JVM with
+  `-Xmx128m` through JUnit 4.13.2's `JUnitCore`; the step fails unless its
+  log shows a 128 MiB `Max. Heap Size` (`128M` or `128.00M`; Java 21 prints
+  `128.00M`) and exactly one `OK (13 tests)` line.
+
+### Tests
+
+- **`RfbHextileDecoderTest` +4 (#814):**
+  `lateInvalidHextileTileLeavesEntireRectangleUnchanged`,
+  `truncatedSecondRawTileLeavesEntireRectangleUnchanged`,
+  `invalidColoredSubrectangleLeavesBackgroundUncommitted` and
+  `emptyMaximumFrameFailsCheckedUnderConstrainedHeap`.
+- On #814's pull request (head `6a70d9add5b9`), `VNC Java 21 wire-protocol
+  JUnit` (run 47389886645), `Java CI with Maven` (run 47389887218),
+  `Nebula RFB headless contracts` and `CodeQL` passed. `Nebula Terminal and
+  RFB/VNC contracts` failed, as on the other heads (see "Known issues and
+  holds" in the 2026-12-04 section).
+
+### Known issues and holds
+
+- **#814 describes itself as DRAFT/HOLD.** It lists gates that had not run
+  when it was written: the Synexia recipe's JUnit 5 run, and a full Tycho run
+  with native GTK, Win32 and Cocoa lanes, screenshots and interoperability
+  with a real VNC server. The merged `master` has had no full widget run
+  since #814 or #794 (see "Open before release").
 
 ## Versions
 
