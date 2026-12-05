@@ -21,7 +21,7 @@
 >   - The section "Merged after the 2026-12-04 checkpoint" covers the pull
 >     requests merged into `master` after `3750c92c830d`: #814 (2026-12-04)
 >     and #794 (2026-12-05), with the workflow that #798 added. #815, merged
->     between them, is this file's previous update and changes nothing else.
+>     before #814, is this file's previous update and changes nothing else.
 >   - #756, #757, #763 and #795 were merged into other branches and are not
 >     on `master`. #797 was merged into the branch of #796 and reached
 >     `master` with it. #798 was merged into the branch of #794 and reached
@@ -592,9 +592,10 @@ file only.
   the decoded tiles until the whole rectangle has been read and only then
   writes them. It records the tiles as a list up to an estimated 512 KiB and
   then switches to one private array for the rectangle, which can still take
-  up to 64 MiB for the largest allowed rectangle (16,777,216 pixels). Only a
-  private method's signature changed. #814 states that the 32-bpp RGB output
-  and the carry of flags and colours from tile to tile are unchanged.
+  up to 64 MiB for the largest allowed rectangle (16,777,216 pixels). No
+  public or package-private signature changed. #814 states that the 32-bpp
+  RGB output and the carry of flags and colours from tile to tile are
+  unchanged.
 
 ### CI and build
 
@@ -615,7 +616,8 @@ file only.
   `RfbHextileDecoderTest` methods and at least 111 executed tests (107 + 4).
   A new step then runs `RfbHextileDecoderTest` again in a separate JVM with
   `-Xmx128m` through JUnit 4.13.2's `JUnitCore`; the step fails unless its
-  log shows both `Max. Heap Size: 128M` and `OK (13 tests)`.
+  log shows a 128 MiB `Max. Heap Size` (`128M` or `128.00M`; Java 21 prints
+  `128.00M`) and exactly one `OK (13 tests)` line.
 
 ### Tests
 
