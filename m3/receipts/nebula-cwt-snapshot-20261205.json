@@ -1,0 +1,94 @@
+{
+  "schema": "M3_PRODUCT_RESTORE_RECEIPT_V1",
+  "spdx_file_copyright_text": "2026 Hitesh Soliwal and Contributors to the Synexia Project",
+  "spdx_license_identifier": "Apache-2.0",
+  "status": "EXECUTED_POSTIMAGES_SUBMITTED_FOR_REVIEW",
+  "observed_utc": "2026-12-05",
+  "product_repository": "hsoliwal/nebula",
+  "product_preimage_revision": "59d5ec17b018597d23bcdeab2d31b34388a3f95a",
+  "restored_pull_request": "https://github.com/hsoliwal/nebula/pull/231",
+  "restored_head": "33b314f20238a7db8b3e4f1769ac4312b4aff28e",
+  "canonical_recipe_repository": "hsoliwal/com.synexia",
+  "canonical_recipe_revision": "1928bb4e85361218b1aecfdc2e30bba913e77828",
+  "canonical_pull_request": "https://github.com/hsoliwal/com.synexia/pull/20378",
+  "canonical_dataset_commit": "1928bb4e85361218b1aecfdc2e30bba913e77828",
+  "dataset": "nebula-cwt-snapshot-20261205",
+  "dataset_path": "synexia-openrewrite-recipes/recipe-crates/m3-project-delta-20261021/datasets/nebula-cwt-snapshot-20261205",
+  "dataset_tree": "cb567c005414a0db93bd2bab30ecc71ed4656cda",
+  "recipe_id": "com.synexia.m3.NebulaCwtSnapshot20261205",
+  "recipe_owners": [
+    {
+      "recipe_owner": "com.synexia.rewrite.M3HashPinnedJavaSnapshotRecipe",
+      "recipe_owner_git_blob_sha1": "2b9101270ed954e4785a033d41e2df195ab62999",
+      "recipe_owner_sha256": "8bf26aa2268b686bd98fa6ff63582af46f8dfbc4146f5fb7e4b8eb74dd5b293e"
+    }
+  ],
+  "manifests": [
+    {
+      "lane": "hash-pinned-java",
+      "manifest_git_blob_sha1": "46e43aa09be9ccc525be1f0da5f0d65852a9e3b4",
+      "manifest_sha256": "28e4015fec39c9aa26fa0cfccbc401e7a6bcefffcb38f4735130fa89c4b75f35"
+    }
+  ],
+  "synexia_execution_evidence": "synexia-openrewrite-recipes/recipe-crates/m3-project-delta-20261021/qualification/nebula-cwt-snapshot-20261205",
+  "synexia_replay": {
+    "sdk_tests": "M3TaskRecipeTest 5/5",
+    "results": 3,
+    "postimages": "EXACT",
+    "receiver": "check/apply/check/apply 3/3/0/0",
+    "second_pass": "FIXED_POINT",
+    "drift": "DRIFT_REFUSED"
+  },
+  "product_tests_local": {
+    "environment": "WSL Ubuntu GTK3, stock SWT 3.136 GTK jar, javac 21.0.13 --release 21, JUnit 4.13.2, xvfb-run; not the pinned SWT receiver, not Tycho",
+    "classes": 11,
+    "master": {
+      "tests": 33,
+      "failures": 4,
+      "new_test_failures": [
+        "panelsSharingOnePainterKeepTheirOwnSnapshots",
+        "disposedPanelKeepsNoSnapshot",
+        "childPaintFailureLeavesTheSnapshotCleared"
+      ]
+    },
+    "restored": {
+      "tests": 33,
+      "failures": 1
+    },
+    "unrelated_failure_on_both": "org.eclipse.nebula.cwt.svg.VControlTest has no @Test method (JUnitCore initializationError)"
+  },
+  "execution_authority_from_this_receipt": false,
+  "promotion_authority_from_this_receipt": false,
+  "product_bytes_changed_by_this_receipt_commit": true,
+  "postimages": [
+    {
+      "path": "widgets/cwt/org.eclipse.nebula.cwt.tests/src/org/eclipse/nebula/cwt/v/VPanelPaintSnapshotTest.java",
+      "before_sha256": "ABSENT",
+      "after_sha256": "53f9f7baa53119ff2a5e24a211a47e11f1fbfd6724069036468ff49cb9e76e10",
+      "after_git_blob_sha1": "725cd41d25b4462c51cacde6838fa3a704166b34",
+      "recipe_id": "com.synexia.m3.NebulaCwtSnapshot20261205"
+    },
+    {
+      "path": "widgets/cwt/org.eclipse.nebula.cwt/src/org/eclipse/nebula/cwt/v/VPanel.java",
+      "before_sha256": "0a095ef5718a945fe29c3a093c26e9bedefc4cc6c48d2b33510423d18c28e4d4",
+      "after_sha256": "3a713f8132a600d10d01d74b0ed89fa5d517775710e1320878af1a9a3db01c5b",
+      "before_git_blob_sha1": "89117d1acd8fd58adabbf8246f16a04b08ed00bb",
+      "after_git_blob_sha1": "fc760a06875153cab7fc4f66207e4938254a4ddb",
+      "recipe_id": "com.synexia.m3.NebulaCwtSnapshot20261205"
+    },
+    {
+      "path": "widgets/cwt/org.eclipse.nebula.cwt/src/org/eclipse/nebula/cwt/v/VPanelPainter.java",
+      "before_sha256": "45e96205f3ab2b3401f7c809a9212cf4cc1c32ad6e47031dd9c712714b0a1ce5",
+      "after_sha256": "01435325c96e4671d851e0e5ed37707fa4d86ad7f294407524ba7e505665b7b2",
+      "before_git_blob_sha1": "952cde8896a2697e2f58da6a9f6765d53c098bcf",
+      "after_git_blob_sha1": "050081302fafe18ffdb95a82cf128cf0e5d14475",
+      "recipe_id": "com.synexia.m3.NebulaCwtSnapshot20261205"
+    }
+  ],
+  "product_gates_pending": [
+    "Nebula Tycho/p2 reactor against the pinned SWT receiver",
+    "hosted product CI on the PR head",
+    "Win32 and Cocoa native runs",
+    "independent review"
+  ]
+}
