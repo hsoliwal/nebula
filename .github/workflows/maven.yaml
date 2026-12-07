@@ -246,10 +246,31 @@ jobs:
     # Nebula's Tycho 4.0.12 reactor requires an independently pinned Maven
     # toolchain; the SWT Tycho 5.0.4 source build above uses the newer runner.
     # Maven 3.10.1 + Tycho 4.0.12 failed injecting MavenTargetLocationFactory.
-    - name: Set up Maven 3.9.11 for Nebula Tycho 4.0.12
-      uses: stCarolas/setup-maven@07fbbe97d97ef44336b7382563d66743297e442f
-      with:
-        maven-version: 3.9.11
+    - name: Install SHA-512-pinned Maven 3.9.11 with bounded mirrors
+      shell: bash
+      run: |
+        set -euo pipefail
+        version=3.9.11
+        expected=bcfe4fe305c962ace56ac7b5fc7a08b87d5abd8b7e89027ab251069faebee516b0ded8961445d6d91ec1985dfe30f8153268843c89aa392733d1a3ec956c9978
+        archive="$RUNNER_TEMP/apache-maven-$version-bin.tar.gz"
+        ok=0
+        for url in \
+          "https://archive.apache.org/dist/maven/maven-3/$version/binaries/apache-maven-$version-bin.tar.gz" \
+          "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/$version/apache-maven-$version-bin.tar.gz"; do
+          if curl --fail --location --silent --show-error \
+              --retry 6 --retry-delay 5 --retry-all-errors \
+              --connect-timeout 20 --max-time 160 "$url" --output "$archive" \
+              && printf '%s  %s\n' "$expected" "$archive" | sha512sum --check --status; then
+            ok=1
+            break
+          fi
+          rm -f "$archive"
+        done
+        test "$ok" = 1 || { echo "::error::Verified Maven 3.9.11 unavailable"; exit 1; }
+        mkdir -p "$RUNNER_TEMP/maven-pinned"
+        tar -xzf "$archive" -C "$RUNNER_TEMP/maven-pinned"
+        test -x "$RUNNER_TEMP/maven-pinned/apache-maven-$version/bin/mvn"
+        echo "$RUNNER_TEMP/maven-pinned/apache-maven-$version/bin" >> "$GITHUB_PATH"
     - name: Qualify legacy Tycho/Maven pairing before native widget tests
       shell: bash
       run: |
@@ -290,6 +311,7 @@ jobs:
         tests = failed = skipped = 0
         required_classes = {
             'DrawnBrowserFormPositionTest',
+            'DrawnBrowserGameScrollerTest',
             'DrawnBrowserStackingCompositionTest',
             'HtmlControlLayoutTest',
             'HtmlControlStylesTest',
@@ -303,6 +325,7 @@ jobs:
             'fixedDescendantDoesNotMoveWithAnUnrelatedHiddenPanelScroll',
         }
         required_auto = {
+            ('DrawnBrowserGameScrollerTest', 'gamePanUsesExistingPixelScrollModelAndDisposalCancelsFling'),
             ('HtmlStylesTest', 'overflowScrollModesDoNotAliasTheMaskOrInherit'),
             ('HtmlPositionedGeometryTest', 'hiddenProgrammaticScrollPreservesTheParentBorderButClipRefusesScroll'),
             ('HtmlPositionedGeometryTest', 'autoAndScrollPanelsConsumeWheelWithoutMovingRoot'),
@@ -337,8 +360,8 @@ jobs:
               f'missing_classes={missing_classes} missing_hidden={missing_hidden} '
               f'missing_auto={missing_auto} chrome_test_seen={seen_chrome}')
         if tests < 399 or failed or skipped or missing_classes or missing_hidden or missing_auto or not seen_chrome:
-            sys.exit('FAIL: require >=399 real native cases, five native classes, five hidden tests, '
-                     'five auto/scroll tests, GTK scrollbar chrome regression, zero failed/skipped')
+            sys.exit('FAIL: require >=399 real native cases, six native classes, five hidden tests, '
+                     'six auto/scroll tests, GTK scrollbar chrome regression, zero failed/skipped')
         PY
     - name: Build All Widgets
       shell: bash
@@ -379,6 +402,99 @@ jobs:
           "-Dnebula.swt.gc.sha256=${M3_SWT_GC_SHA256:?missing SWT GC digest}" \
           "-Dtarget-platform-platform=${M3_SWT_PLATFORM:?missing SWT platform}" \
           "-Dm3.test.pixels.dir=${RUNNER_TEMP:?missing runner temp}/nebula-widget-pixels"
+    # This is a second native test execution, NOT a replacement for the full
+    # GTK3/Tycho reactor above. It runs under its own Xvfb and only starts
+    # the RFB server for original VNC JUnit, avoiding unrelated widget timing.
+    - name: Re-execute original VNC JUnit4 against isolated real x11vnc
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get install -y dbus-x11 x11vnc
+        dbus-run-session -- xvfb-run --auto-servernum -s '-screen 0 1280x800x24 -noreset' bash -ec '
+          set -euo pipefail
+          openbox --sm-disable >"${RUNNER_TEMP:-/tmp}/nebula-vnc-isolated-openbox.log" 2>&1 &
+          wm_pid=$!
+          trap "kill $wm_pid 2>/dev/null || true" EXIT
+          for attempt in $(seq 1 100); do
+            if wmctrl -m >/dev/null 2>&1; then break; fi
+            if ! kill -0 "$wm_pid" 2>/dev/null; then
+              echo "isolated VNC window manager exited" >&2; exit 1
+            fi
+            sleep 0.1
+          done
+          wmctrl -m >/dev/null || { echo "isolated VNC window manager unavailable" >&2; exit 1; }
+          x11vnc -display "$DISPLAY" -localhost -nopw -rfbport 5917 -forever \
+            -shared -noxdamage -quiet >"${RUNNER_TEMP:-/tmp}/nebula-vnc-isolated-x11vnc.log" 2>&1 &
+          vnc_pid=$!
+          trap "kill $vnc_pid $wm_pid 2>/dev/null || true" EXIT
+          ready=0
+          for attempt in $(seq 1 100); do
+            if (exec 3<>/dev/tcp/127.0.0.1/5917) 2>/dev/null; then ready=1; break; fi
+            kill -0 "$vnc_pid" 2>/dev/null || { echo "isolated x11vnc exited" >&2; exit 1; }
+            sleep 0.1
+          done
+          test "$ready" = 1 || { echo "isolated x11vnc not ready" >&2; exit 1; }
+          NEBULA_RFB_REAL_SERVER_PORT=5917 "$@"
+        ' nebula-vnc-native bash releng/swt-receiver/retry-transient-maven-503.sh \
+          mvn -V -B -ntp -f widgets/vnc/pom.xml \
+          -pl :org.eclipse.nebula.widgets.vnc.tests -am clean verify \
+          -Dtycho.localArtifacts=ignore -DfailIfNoTests=true \
+          "-Dnebula.swt.gc.sha256=${M3_SWT_GC_SHA256:?missing SWT GC digest}" \
+          "-Dtarget-platform-platform=${M3_SWT_PLATFORM:?missing SWT platform}"
+
+    - name: Require complete original isolated VNC native JUnit4 suite
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        from pathlib import Path
+        from xml.etree import ElementTree as ET
+        root = Path('widgets/vnc/org.eclipse.nebula.widgets.vnc.tests/target/surefire-reports')
+        files = sorted(root.glob('TEST-*.xml'))
+        assert files, 'RFB_NATIVE_ISOLATED_HOLD no original VNC JUnit XML'
+        tally = dict(tests=0, failures=0, errors=0, skipped=0)
+        names = set()
+        for file in files:
+            root_xml = ET.parse(file).getroot()
+            suites = list(root_xml.findall('testsuite')) if root_xml.tag=='testsuites' else [root_xml]
+            for suite in suites:
+                for k in tally: tally[k] += int(suite.attrib.get(k,0))
+                names.update((c.attrib.get('classname','').rsplit('.',1)[-1], c.attrib.get('name',''))
+                             for c in suite.iter('testcase'))
+        needed = {
+            ('RfbRealServerTest','realX11ServerDeliversNativeWindowPixels'),
+            ('RfbProtocolTest','dispatcherNoSymbolErrorClosesQueueAndNotifies'),
+            ('RfbProtocolTest','dispatcherTransportErrorClosesQueueAndNotifies'),
+            ('VncViewerNativeTest','pinnedNativeHeaderStaysAbovePanningVncOnRealScreen'),
+        }
+        assert tally['tests'] >= 120 and not any(tally[k] for k in ('failures','errors','skipped')), tally
+        assert needed <= names, ('RFB_NATIVE_ISOLATED_HOLD missing method identities', sorted(needed-names))
+        print('NEBULA_RFB_ISOLATED_NATIVE_PASS', tally)
+        PY
+    - name: Require real x11vnc native SWT framebuffer JUnit4 proof
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        from pathlib import Path
+        from xml.etree import ElementTree as ET
+        root = Path('widgets/vnc/org.eclipse.nebula.widgets.vnc.tests/target/surefire-reports')
+        reports = sorted(root.glob('TEST-*RfbRealServerTest*.xml'))
+        assert len(reports) == 1, f'RFB_REAL_SERVER_HOLD expected one original JUnit report, got {reports!r}'
+        suite = ET.parse(reports[0]).getroot()
+        cases = [case for case in suite.iter('testcase')
+                 if case.attrib.get('name') == 'realX11ServerDeliversNativeWindowPixels']
+        assert len(cases) == 1, 'RFB_REAL_SERVER_HOLD original live-server method not executed exactly once'
+        assert int(suite.attrib.get('tests', '0')) >= 1, 'RFB_REAL_SERVER_HOLD empty test suite'
+        assert not any(int(suite.attrib.get(k, 0)) for k in ('failures', 'errors', 'skipped')), \
+            'RFB_REAL_SERVER_HOLD live-server JUnit failed/errored/skipped'
+        assert not any(child.tag in ('failure', 'error', 'skipped') for child in cases[0]), \
+            'RFB_REAL_SERVER_HOLD original live-server method did not pass'
+        print('NEBULA_RFB_REAL_SERVER_NATIVE_PASS tests=1 nonpass=0')
+        PY
     # Index exact original Tycho/JUnit XML when the reactor reports native
     # failures. This cannot make a failed Build All Widgets step succeed.
     - name: Index native JUnit failures without changing the Maven verdict

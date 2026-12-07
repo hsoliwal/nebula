@@ -38,7 +38,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: hsoliwal/eclipse.platform.swt
-          ref: 448e608f812d9a39a39b3054f0b085a4ae171338
+          ref: 9323bade4881cda5e77a36678614ccb057802129
           path: .m3-swt
           fetch-depth: 1
           persist-credentials: false
@@ -56,13 +56,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C .m3-swt rev-parse HEAD)" = "448e608f812d9a39a39b3054f0b085a4ae171338"
+          test "$(git -C .m3-swt rev-parse HEAD)" = "9323bade4881cda5e77a36678614ccb057802129"
           test "$(git hash-object .m3-swt/pom.xml)" = "341c07d199041c55d89a99fcc93560074e425716"
           test "$(git -C .m3-eclipse-releng rev-parse HEAD)" = "8c8c8d8ccaa2dab6954ae083fdd14c31d258ccec"
           parent=.m3-eclipse-releng/eclipse-platform-parent/pom.xml
           test "$(git hash-object "$parent")" = "c0b221e4b62f119e8a28fc61e9a44c568933dfa0"
           printf '%s  %s\n' 121b6c26d986874391d26d114377e3beda91723b0d675146bdd194dbfe01e264 "$parent" | sha256sum --check
-          printf '%s  %s\n' 51ccf2acd0c803258f1c9cee09f42f6806bd05eddae8cd176e9178414768c8c9 ".m3-swt/bundles/org.eclipse.swt/Eclipse SWT/gtk/org/eclipse/swt/graphics/GC.java" | sha256sum --check
+          printf '%s  %s\n' c1eb9ec833f5ecfe52c3f0535b88f337d448d0bb9272171c5885d8b1bae6ca46 ".m3-swt/bundles/org.eclipse.swt/Eclipse SWT/gtk/org/eclipse/swt/graphics/GC.java" | sha256sum --check
           test ! -e eclipse-platform-parent
           mkdir -p eclipse-platform-parent
           cp "$parent" eclipse-platform-parent/pom.xml
@@ -74,6 +74,20 @@ jobs:
           for item in ("groupId","artifactId","version"):
               assert p.find(ns+"parent/"+ns+item).text.strip()==parent.find(ns+item).text.strip()
           print("SWT_CURRENT_SOURCE_PIN_PASS")
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, json, os
+          sources = {'bundles/org.eclipse.swt/Eclipse SWT/gtk/org/eclipse/swt/widgets/CellRenderers.java': 'd6ccad339944658d2375d920e8038cae157282862c2914c3bb48df0eb5718a84', 'bundles/org.eclipse.swt/Eclipse SWT/gtk/org/eclipse/swt/widgets/List.java': '1b0158fe6b59ac01b4d51066b2dfce7cf0424eb227600df0a6e39b6c7e2ad2fb', 'bundles/org.eclipse.swt/Eclipse SWT/gtk/org/eclipse/swt/widgets/Table.java': 'a8eb4bd09b288df3829ef4d7e8b6a3c692861dfb4e8cf5d12a4bff8a5e4486f7', 'bundles/org.eclipse.swt/Eclipse SWT/gtk/org/eclipse/swt/widgets/Tree.java': '236011d78778a1fd3147ed2bfa5b638ec2d1a5a5f8859021a7d3d37263cc9710', 'bundles/org.eclipse.swt/Eclipse SWT/gtk/org/eclipse/swt/widgets/TreeItem.java': '6ec12a4b834117b115decd61f6c3c96cbb1224ef31ebedeb143511ea0715930e', 'tests/org.eclipse.swt.tests/JUnit Tests/org/eclipse/swt/tests/junit/Test_org_eclipse_swt_widgets_List.java': '0daf1d73fbe424a90fcc924a22166296caf95b9365bfc4a91e9f029b91eecd7e', 'tests/org.eclipse.swt.tests/JUnit Tests/org/eclipse/swt/tests/junit/Test_org_eclipse_swt_widgets_Tree.java': '9c69cd3304baab84e6c290b712a64faeea7f6570e974f87abe59bfbebe512186'}
+          for path, digest in sources.items():
+              actual = hashlib.sha256((Path('.m3-swt') / path).read_bytes()).hexdigest()
+              if actual != digest:
+                  raise SystemExit('FAIL B4 source digest: ' + path)
+          receipt = {'source_commit': '9323bade4881cda5e77a36678614ccb057802129', 'sources': sources,
+                     'scope': 'Seven exact SDK-emitted B4 source postimages before native build'}
+          (Path(os.environ['RUNNER_TEMP']) / 'swt-current-source-seals.json').write_text(
+              json.dumps(receipt, indent=2) + '\n')
+          print('SWT_B4_SEVEN_SOURCE_SEALS_PASS')
           PY
       - name: Prepare real GTK3 and original Maven retry helper
         shell: bash
@@ -121,6 +135,76 @@ jobs:
           python3 .m3-swt/tools/release/check_junit_coverage.py --strict \
             --reports-root .m3-swt/tests/org.eclipse.swt.tests/target/surefire-reports \
             --json-out .m3-swt/tests/org.eclipse.swt.tests/target/surefire-reports/m3-current-alltests-coverage.json
+          python3 - <<'PY'
+          # SPDX-License-Identifier: EPL-2.0
+          # Added acceptance check for the existing SWT native AllTests workflow.
+          from pathlib import Path
+          import json
+          import xml.etree.ElementTree as ET
+          
+          root = Path('.m3-swt/tests/org.eclipse.swt.tests/target/surefire-reports')
+          prefix = 'org.eclipse.swt.tests.junit.'
+          required = {
+              prefix + 'Test_org_eclipse_swt_widgets_List': {
+                  'test_indexOfLjava_lang_StringI',
+                  'test_setSelection$Ljava_lang_String',
+              },
+              prefix + 'Test_org_eclipse_swt_widgets_Tree': {
+                  'test_treeItem_getItemCount_cacheInvalidation',
+                  'test_getItemCount_cacheInvalidation_root',
+                  'test_getItemCount_cacheInvalidation_disposeSubtreeAndColumns',
+                  'test_treeItem_getItemCount_virtualRemoveAll_cacheInvalidation',
+              },
+              prefix + 'Test_org_eclipse_swt_widgets_Table': {
+                  'test_virtualGtkPageRefreshInvalidatesOnlyResidentFacadeIndices',
+                  'test_virtualGtkBoundedTableAttachesOnlyVisibleRowsAtFirstPaintJumpPagingAndEnd',
+              },
+          }
+          seen = set()
+          checked = []
+          files = sorted(root.glob('TEST-*.xml'))
+          if not files:
+              raise SystemExit('FAIL missing original SWT JUnit XML')
+          for path in files:
+              data = path.read_bytes()
+              if b'<!DOCTYPE' in data.upper() or b'<!ENTITY' in data.upper():
+                  raise SystemExit('FAIL untrusted SWT JUnit declaration: ' + path.name)
+              report = ET.fromstring(data)
+              if report.tag != 'testsuite':
+                  raise SystemExit('FAIL expected original SWT testsuite: ' + path.name)
+              cases = report.findall('testcase')
+              if len(report.findall('.//testcase')) != len(cases):
+                  raise SystemExit('FAIL misplaced SWT testcase: ' + path.name)
+              actual = {'tests': len(cases)}
+              for kind, counter in [('failure', 'failures'), ('error', 'errors'), ('skipped', 'skipped')]:
+                  actual[counter] = sum(case.find(kind) is not None for case in cases)
+              if actual != {key: int(report.get(key, '-1')) for key in actual}:
+                  raise SystemExit('FAIL inconsistent original SWT JUnit counters: ' + path.name)
+              if actual['failures'] or actual['errors']:
+                  raise SystemExit('FAIL original SWT JUnit failure/error: ' + path.name)
+              for case in cases:
+                  owner, method = case.get('classname'), case.get('name')
+                  if owner not in required:
+                      continue
+                  identity = (owner, method)
+                  if identity in seen:
+                      raise SystemExit('FAIL duplicate B4 SWT testcase: ' + str(identity))
+                  seen.add(identity)
+                  if method in required[owner]:
+                      if case.find('skipped') is not None:
+                          raise SystemExit('FAIL skipped B4 SWT regression: ' + str(identity))
+                      checked.append(identity)
+          missing = sorted((owner, method) for owner, methods in required.items()
+                           for method in methods if (owner, method) not in checked)
+          if missing:
+              raise SystemExit('FAIL missing B4 SWT regressions: ' + str(missing))
+          receipt = {'schema': 'SWT_B4_ORIGINAL_NATIVE_METHODS_V1', 'reports': len(files),
+                     'required_cases_passed': sorted(checked), 'failures': 0, 'errors': 0,
+                     'required_cases_skipped': 0,
+                     'scope': 'Eight B4/retained-table methods within unchanged full original AllTests'}
+          (root / 'b4-original-native-methods.json').write_text(json.dumps(receipt, indent=2) + '\n')
+          print('SWT_B4_ORIGINAL_NATIVE_METHODS_PASS cases=' + str(len(checked)))
+          PY
           echo SWT_CURRENT_GTK3_ALLTESTS_PASS
       - name: Preserve original SWT failure census even when native Maven fails
         if: always()
@@ -146,12 +230,22 @@ jobs:
                                   **count,"failed_cases":failures})
               except Exception as error:
                   results.append({"file":path.name,"invalid_xml":str(error)})
-          receipt={"source_commit":"448e608f812d9a39a39b3054f0b085a4ae171338",
+          receipt={"source_commit":"9323bade4881cda5e77a36678614ccb057802129",
                    "scope":"complete SWT GTK3 AllTests; no skipped failure",
                    "suites":results,"suite_count":len(results)}
           target=root/"m3-current-alltests-failures.json"
           target.write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
           print("SWT_CURRENT_ALLTESTS_CENSUS suites="+str(len(results)))
+          import hashlib, os
+          seal_path = Path(os.environ['RUNNER_TEMP']) / 'swt-current-source-seals.json'
+          sealed = json.loads(seal_path.read_text())
+          observed = {path: hashlib.sha256((Path('.m3-swt') / path).read_bytes()).hexdigest()
+                      for path in sealed['sources']}
+          sealed['post_test_sources'] = observed
+          sealed['sources_unchanged_after_tests'] = observed == sealed['sources']
+          seal_path.write_text(json.dumps(sealed, indent=2) + '\n')
+          if not sealed['sources_unchanged_after_tests']:
+              raise SystemExit('HOLD source drift after original SWT tests')
           if not results:raise SystemExit("HOLD missing real SWT AllTests JUnit XML")
           if any("invalid_xml" in row for row in results):
               raise SystemExit("HOLD invalid SWT AllTests report")
@@ -161,5 +255,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: swt-current-original-alltests-gtk3-native
-          path: .m3-swt/tests/org.eclipse.swt.tests/target/surefire-reports/**
+          path: |
+            .m3-swt/tests/org.eclipse.swt.tests/target/surefire-reports/**
+            ${{ runner.temp }}/swt-current-source-seals.json
+            ${{ runner.temp }}/swt-current-native-*.log
+            ${{ runner.temp }}/swt-current-openbox.log
           if-no-files-found: warn

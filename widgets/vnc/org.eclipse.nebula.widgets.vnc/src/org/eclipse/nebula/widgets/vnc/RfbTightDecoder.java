@@ -163,6 +163,16 @@ final class RfbTightDecoder implements AutoCloseable {
 
     private void paletteColors(int[] framebuffer, int stride, int x, int y,
             int width, int height, int[] palette) throws IOException {
+        // Validate the complete 8-bit palette stream before touching caller
+        // pixels. A late malformed index must not leave a partial rectangle.
+        // This reads the existing bounded raw buffer; no full-frame scratch.
+        if (palette.length > 2) {
+            for (int pixel = 0, count = width * height; pixel < count; pixel++) {
+                if ((raw[pixel] & 0xff) >= palette.length) {
+                    throw new IOException("Tight palette index outside declared palette");
+                }
+            }
+        }
         int position = 0;
         for (int row = 0; row < height; row++) {
             int offset = (y + row) * stride + x;

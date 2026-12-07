@@ -16,6 +16,8 @@ package org.eclipse.nebula.widgets.compositetable;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import java.util.concurrent.TimeUnit;
+
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Image;
@@ -99,6 +101,7 @@ public class CompositeTableViewport_Test {
 		second.text.setSelection(3);
 		pump();
 		String before = state();
+		display.update();
 		String pixels = pixels(table);
 
 		table.setTopRow(500_000);
@@ -106,7 +109,32 @@ public class CompositeTableViewport_Test {
 		table.setTopRow(0);
 		pump();
 		assertEquals(before, state());
-		assertEquals(pixels, pixels(table));
+		assertPixelsRecover(pixels);
+	}
+
+	/**
+	 * The original editor model and exact image must return after recycling.
+	 * Native GTK paints can lag the first drained SWT event queue; do not
+	 * mistake an incomplete repaint for a permanently different viewport.
+	 */
+	private void assertPixelsRecover(String expected) {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+		String actual;
+		do {
+			pump();
+			display.update();
+			actual = pixels(table);
+			if (expected.equals(actual)) {
+				return;
+			}
+			try {
+				Thread.sleep(20);
+			} catch (InterruptedException interrupted) {
+				Thread.currentThread().interrupt();
+				throw new AssertionError("Interrupted checking exact viewport pixels", interrupted);
+			}
+		} while (System.nanoTime() < deadline);
+		assertEquals("viewport did not restore exact editor pixels", expected, actual);
 	}
 
 	private String state() {
