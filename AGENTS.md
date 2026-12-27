@@ -193,3 +193,31 @@ This invariant governs implementation and documentation; it does not supersede s
 ## M3-DCD-LDD-1 — mandatory all-module donor-first / debug-log development
 All bugs, docs, proposals, enhancements, refactors, tests: pinned donor/license/API/fixture discovery before code; reuse > compose > bridge > adapt > fork > implement only typed gap. Apply M3/MOP, FAQDD, SYNEXIA-LDD, CPU-first knowledge compiler/Luhn/Sumy, bounded CpuLLM only for typed residual. Project->module->package->class->method->caller/callee/import drilldown, typed WHAT/HOW/WHY/IN/OUT/EFFECTS/COST/EXAMPLES stubs, safe structured debug logging (trace/span, contract hash, redacted shapes, branch, outcome, time), good/bad trace comparison and first-divergence bug isolation. Logs are evidence not semantic proof. Preserve stricter AGENTS, donor provenance, source/binary/behavior/security/privacy and independent bottom-up diff/lint/compile/tests/runtime gates; NOT_RUN != PASS. Small Maven-first plugins, OpenAPI only for established HTTP, recursive process refinement, source-pinned GitHub and Google Drive deposits; no archives or secrets.
 <!-- /M3-DCD-LDD-1:2026-12-26 -->
+
+<!-- MOP-CONTRACT-BASE-CONCRETE-2026-12-27-1:BEGIN -->
+## Owner invariant — Interface / abstract base / concrete implementation (2026-12-27)
+
+For every software unit, including existing or new implementation, bug fixes,
+tests, tools and recipes, explicitly account for the **contract/interface**,
+**shared abstract implementation** and **concrete implementation**, in that
+scaffolding order where each is necessary. Reuse existing owners first.
+Record each role's owner or a justified absent, inapplicable, refused or
+unresolved disposition. Use language-native equivalents; do not manufacture
+empty interfaces, wrappers, bases or fake implementations.
+
+Apply LDD (contract first, shared behavior second, concrete behavior last),
+MOP/M3 atomization and patternization, recipe-first and independent gates.
+A pass gets one contract-sealed implementation slot. Preserve existing
+inheritance, public API/ABI, behavior, reflection, serialization, dispatch,
+native contracts, resource ownership and all stronger local requirements.
+Composition is preferable where inheritance is incompatible. Inventory and
+qualify existing code before any transformation; policy is not proof of
+conversion or execution.
+
+Canonical owner: SYNEXIA-UNIVERSAL-API-ATOM-PATTERN-EVOLUTION-1, owner addendum
+2026-12-27 ([canonical policy](https://github.com/hsoliwal/com.synexia/blob/develop/docs/M3-SCALE/invariants/SYNEXIA-UNIVERSAL-API-ATOM-PATTERN-EVOLUTION-1.md)).
+Reuse the existing M3InterfaceAbstractBaseRecipe and class/API evolution
+owners in Synexia; public product repositories receive only qualified
+postimages and policy pointers. Canonical rollout tracker:
+https://github.com/hsoliwal/com.synexia/issues/21625.
+<!-- MOP-CONTRACT-BASE-CONCRETE-2026-12-27-1:END -->
