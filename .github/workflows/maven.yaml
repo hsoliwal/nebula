@@ -43,7 +43,7 @@ jobs:
       # This is a standalone JUnit4 compiler/Surefire job, NOT a Tycho reactor.
       # The hosted runner's bundled Maven avoids another remote distribution
       # download (repo.maven.apache.org returned HTTP 429 on 2026-11-25/26).
-      # The SWT/Tycho 4 native job retains its own pinned Maven 3.9.11 below.
+      # The SWT/Tycho 5 native job retains its own pinned Maven 3.9.12 below.
       - name: Qualify runner Maven for standalone CPU JUnit4
         shell: bash
         run: |
@@ -136,7 +136,7 @@ jobs:
       GDK_BACKEND: x11
     strategy:
       matrix:
-        java: [ '21' ]
+        java: [ '25' ]
     name: Java ${{ matrix.java }} compile
     steps:
     - uses: actions/checkout@v4
@@ -243,15 +243,14 @@ jobs:
         bash releng/swt-receiver/retry-transient-maven-503.sh mvn -B -U -f releng/swt-receiver/swt-receiver-p2/pom.xml \
           -Dm3.swt.source="$PWD/releng/swt-receiver/swt-receiver-p2/target/binding/input" verify
         cat releng/swt-receiver/swt-receiver-p2/target/binding/receiver.env >> "$GITHUB_ENV"
-    # Nebula's Tycho 4.0.12 reactor requires an independently pinned Maven
-    # toolchain; the SWT Tycho 5.0.4 source build above uses the newer runner.
-    # Maven 3.10.1 + Tycho 4.0.12 failed injecting MavenTargetLocationFactory.
-    - name: Install SHA-512-pinned Maven 3.9.11 with bounded mirrors
+    # Use upstream's Maven version for Nebula's Tycho 5.0.4 reactor.
+    # Keep the independently verified SWT source build and native tests.
+    - name: Install SHA-512-pinned Maven 3.9.12 with bounded mirrors
       shell: bash
       run: |
         set -euo pipefail
-        version=3.9.11
-        expected=bcfe4fe305c962ace56ac7b5fc7a08b87d5abd8b7e89027ab251069faebee516b0ded8961445d6d91ec1985dfe30f8153268843c89aa392733d1a3ec956c9978
+        version=3.9.12
+        expected=0a1be79f02466533fc1a80abbef8796e4f737c46c6574ede5658b110899942a94db634477dfd3745501c80aef9aac0d4f841d38574373f7e2d24cce89d694f70
         archive="$RUNNER_TEMP/apache-maven-$version-bin.tar.gz"
         ok=0
         for url in \
@@ -266,18 +265,18 @@ jobs:
           fi
           rm -f "$archive"
         done
-        test "$ok" = 1 || { echo "::error::Verified Maven 3.9.11 unavailable"; exit 1; }
+        test "$ok" = 1 || { echo "::error::Verified Maven 3.9.12 unavailable"; exit 1; }
         mkdir -p "$RUNNER_TEMP/maven-pinned"
         tar -xzf "$archive" -C "$RUNNER_TEMP/maven-pinned"
         test -x "$RUNNER_TEMP/maven-pinned/apache-maven-$version/bin/mvn"
         echo "$RUNNER_TEMP/maven-pinned/apache-maven-$version/bin" >> "$GITHUB_PATH"
-    - name: Qualify legacy Tycho/Maven pairing before native widget tests
+    - name: Qualify Tycho/Maven pairing before native widget tests
       shell: bash
       run: |
         set -euo pipefail
-        grep -Fx -- '-Dtycho-version=4.0.12' .mvn/maven.config
-        mvn -version | tee "$RUNNER_TEMP/nebula-legacy-tycho-maven.txt"
-        grep -Eq '^Apache Maven 3[.]9[.]11([[:space:]]|$)' "$RUNNER_TEMP/nebula-legacy-tycho-maven.txt"
+        grep -Fx -- '-Dtycho-version=5.0.4' .mvn/maven.config
+        mvn -version | tee "$RUNNER_TEMP/nebula-tycho-maven.txt"
+        grep -Eq '^Apache Maven 3[.]9[.]12([[:space:]]|$)' "$RUNNER_TEMP/nebula-tycho-maven.txt"
     - name: Run the excluded DrawnBrowser reactor under pinned GTK3/X11
       shell: bash
       run: |
@@ -605,10 +604,10 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        grep -Fx -- '-Dtycho-version=4.0.12' .mvn/maven.config
+        grep -Fx -- '-Dtycho-version=5.0.4' .mvn/maven.config
         test -f releng/swt-receiver/swt-receiver-p2/target/binding/expected.json
         mvn -version | tee "$RUNNER_TEMP/xygraph-maven-version.txt"
-        grep -Eq '^Apache Maven 3[.]9[.]11([[:space:]]|$)' "$RUNNER_TEMP/xygraph-maven-version.txt"
+        grep -Eq '^Apache Maven 3[.]9[.]12([[:space:]]|$)' "$RUNNER_TEMP/xygraph-maven-version.txt"
         # Source reports from the original all-widget run remain independently
         # inspectable even if this targeted invocation rewrites its JUnit XML.
         original=widgets/visualization/org.eclipse.nebula.visualization.xygraph.test/target/surefire-reports
