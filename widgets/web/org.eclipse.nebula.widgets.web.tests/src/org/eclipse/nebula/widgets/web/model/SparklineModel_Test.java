@@ -143,6 +143,45 @@ public class SparklineModel_Test {
 	}
 
 	@Test
+	public void focusKeepsThePointVisibleWhenItsLaneIsWiderThanTheViewport() {
+		SparklineModel model = SparklineModel.sample();
+		model.setItemExtent(96);
+		model.layout(40, 40);
+		WebPaint paint = new WebPaint();
+		for (boolean rtl : new boolean[] { false, true }) {
+			model.setRtl(rtl);
+			model.setFocus(1);
+			assertEquals(124L, model.scrollOffset());
+			assertEquals(20, model.itemRect(1, 0) + model.itemRect(1, 2) / 2);
+			assertEquals(1, model.hitTest(20, 20));
+			model.paint(paint);
+			int ring = paint.count() - 1;
+			assertEquals(WebPaint.OVAL_LINE, paint.get(ring, WebPaint.F_OP));
+			assertTrue(paint.get(ring, WebPaint.F_X) >= 0);
+			assertTrue(paint.get(ring, WebPaint.F_X) + paint.get(ring, WebPaint.F_W) <= model.viewLength());
+			model.setFocus(1);
+			assertEquals(124L, model.scrollOffset());
+		}
+	}
+
+	@Test
+	public void wideLaneFocusUsesLongOffsetsAndFilteredPositions() {
+		SparklineModel model = SparklineModel.sample();
+		model.setText(1, "keep");
+		model.setText(3, "keep");
+		model.setText(5, "keep");
+		model.setFilter("keep");
+		model.setItemExtent(1_000_000_000);
+		model.layout(40, 40);
+		assertTrue(model.key(WebStates.KEY_END, 0, 0));
+		assertEquals(5, model.focus());
+		assertEquals(2_499_999_980L, model.scrollOffset());
+		assertEquals(5, model.hitTest(20, 20));
+		model.setFocus(6);
+		assertEquals(2_499_999_980L, model.scrollOffset());
+	}
+
+	@Test
 	public void horizontalDamageBlitAndRtlFallback() {
 		SparklineModel model = new SparklineModel();
 		model.setLogicalCount(100);

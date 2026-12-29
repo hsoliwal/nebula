@@ -296,7 +296,10 @@ public class SparklineModel extends WebModel implements SparklineApi {
 		int position = item < 0 ? -1 : positionOf(item);
 		if (position >= 0) {
 			long left = (long) position * itemExtent;
-			if (left < scroll) {
+			if (itemExtent > width) {
+				// Neither edge of an oversized lane guarantees that its point is visible.
+				scrollTo(left + itemExtent / 2 - width / 2);
+			} else if (left < scroll) {
 				scrollTo(left);
 			} else if (left + itemExtent > scroll + width) {
 				scrollTo(left + itemExtent - width);
