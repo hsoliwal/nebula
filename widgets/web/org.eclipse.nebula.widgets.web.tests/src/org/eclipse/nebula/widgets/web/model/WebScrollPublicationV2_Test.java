@@ -615,6 +615,31 @@ public class WebScrollPublicationV2_Test {
     }
 
     @Test
+    public void externalLayoutRetiresQueuedVerticalCopyWithoutChangingScroll() {
+        Probe p = fresh();
+        p.scrollTo(10);
+        int generation = p.generation();
+        p.layout(120, 100);
+        assertEquals(10, p.scrollOffset());
+        assertEquals(generation, p.generation());
+        whole(p);
+        p.scrollTo(20);
+        strip(p, -10);
+    }
+
+    @Test
+    public void fullDamageRetiresCopyEvenWhenDamageWasDrainedFirst() {
+        Probe p = fresh();
+        p.scrollTo(10);
+        assertTrue(p.takeDamage(new int[4]));
+        p.setDelta(null);
+        p.setDark(true);
+        whole(p);
+        p.scrollTo(20);
+        strip(p, -10);
+    }
+
+    @Test
     public void longJumpInvalidatesQueuedCopyEvenWhenFullDamageHookThrows() {
         Probe p = fresh();
         p.scrollTo(10);

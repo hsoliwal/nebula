@@ -204,6 +204,13 @@ public abstract class WebView extends WebLanes {
 		}
 	}
 
+	/** A full repaint supersedes any queued pixel copy, including after relayout or theme changes. */
+	@Override
+	protected void damageAll() {
+		blit = 0;
+		super.damageAll();
+	}
+
 	/** Eligible blit distance since the last call (positive moves pixels down); unsafe pending damage returns zero and full damage. */
 	public int takeBlit() {
 		int b = blit;
