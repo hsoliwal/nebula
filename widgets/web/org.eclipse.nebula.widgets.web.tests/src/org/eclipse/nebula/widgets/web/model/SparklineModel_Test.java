@@ -219,6 +219,66 @@ public class SparklineModel_Test {
 	}
 
 	@Test
+	public void smallerExtentRestoresFilteredPointsWithoutAnotherScrollEvent() {
+		SparklineModel model = SparklineModel.sample();
+		for (int i = 1; i < model.count(); i += 2) {
+			model.setText(i, "keep");
+		}
+		model.setFilter("keep");
+		model.setItemExtent(Integer.MAX_VALUE);
+		model.layout(24, 40);
+		model.setRtl(true);
+		model.scrollTo(Long.MAX_VALUE);
+		assertTrue(model.scrollOffset() > Integer.MAX_VALUE);
+		int[] callbacks = new int[1];
+		model.setDelta((item, mask) -> {
+			assertEquals(SparklineModel.D_LAYOUT, mask);
+			callbacks[0]++;
+		});
+		model.setItemExtent(12);
+		assertEquals(1, callbacks[0]);
+		assertEquals(12L, model.scrollOffset());
+		assertEquals(3, model.hitTest(23, 20));
+		assertEquals(5, model.hitTest(0, 20));
+		WebPaint paint = new WebPaint();
+		model.paint(paint);
+		assertEquals(WebPaint.POLY, paint.get(0, WebPaint.F_OP));
+	}
+
+	@Test
+	public void growingViewportCancelsShortBlitFromOldRange() {
+		SparklineModel model = SparklineModel.sample();
+		model.layout(36, 40);
+		model.scrollTo(36);
+		int[] damage = new int[4];
+		assertTrue(model.takeDamage(damage));
+		model.scrollTo(48);
+		model.layout(120, 40);
+		assertEquals(0, model.takeBlit());
+		assertEquals(0L, model.scrollOffset());
+		assertEquals(0, model.hitTest(0, 20));
+		assertTrue(model.takeDamage(damage));
+		assertEquals(0, damage[0]);
+		assertEquals(120, damage[2]);
+	}
+
+	@Test
+	public void removalAndClearRetireOnlyInvalidOffsets() {
+		SparklineModel model = SparklineModel.sample();
+		model.layout(24, 40);
+		model.scrollTo(17);
+		model.remove(6);
+		assertEquals(17L, model.scrollOffset());
+		model.scrollTo(Long.MAX_VALUE);
+		model.remove(5);
+		assertEquals(36L, model.scrollOffset());
+		assertEquals(4, model.hitTest(23, 20));
+		model.clear();
+		assertEquals(0L, model.scrollOffset());
+		assertEquals(0, model.residentCount());
+	}
+
+	@Test
 	public void horizontalDamageBlitAndRtlFallback() {
 		SparklineModel model = new SparklineModel();
 		model.setLogicalCount(100);
