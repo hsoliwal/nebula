@@ -182,6 +182,43 @@ public class SparklineModel_Test {
 	}
 
 	@Test
+	public void distantOverscanCannotWrapBackIntoThePlot() {
+		SparklineModel model = SparklineModel.sample();
+		model.setItemExtent(Integer.MAX_VALUE);
+		model.layout(40, 40);
+		for (boolean rtl : new boolean[] { false, true }) {
+			model.setRtl(rtl);
+			model.setFocus(0);
+			assertEquals(20, model.itemRect(0, 0) + 4);
+			int far = model.itemRect(2, 0) + 4;
+			assertTrue(rtl ? far < 0 : far >= model.viewLength());
+			WebPaint paint = new WebPaint();
+			model.paint(paint);
+			assertEquals(WebPaint.POLY, paint.get(0, WebPaint.F_OP));
+			assertEquals(far, paint.point(paint.get(0, WebPaint.F_REF) + 4));
+		}
+	}
+
+	@Test
+	public void filteredOverscanBeforeTheViewportStaysOutsideIt() {
+		SparklineModel model = SparklineModel.sample();
+		for (int i = 1; i < model.count(); i += 2) {
+			model.setText(i, "keep");
+		}
+		model.setFilter("keep");
+		model.setItemExtent(Integer.MAX_VALUE);
+		model.layout(40, 40);
+		for (boolean rtl : new boolean[] { true, false }) {
+			model.setRtl(rtl);
+			model.setFocus(5);
+			assertEquals(20, model.itemRect(5, 0) + 4);
+			assertEquals(5, model.hitTest(20, 20));
+			int far = model.itemRect(1, 0) + 4;
+			assertTrue(rtl ? far >= model.viewLength() : far < 0);
+		}
+	}
+
+	@Test
 	public void horizontalDamageBlitAndRtlFallback() {
 		SparklineModel model = new SparklineModel();
 		model.setLogicalCount(100);

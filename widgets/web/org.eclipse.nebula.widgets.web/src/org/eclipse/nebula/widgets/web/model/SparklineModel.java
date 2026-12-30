@@ -186,7 +186,14 @@ public class SparklineModel extends WebModel implements SparklineApi {
 			int item = itemAt(p);
 			int y = span == 0 ? (top + bottom) / 2
 					: bottom - (int) (((long) value[item] - minimum) * (bottom - top) / span);
-			int x = (int) ((long) p * itemExtent - scroll) + itemExtent / 2;
+			long center = (long) p * itemExtent - scroll + itemExtent / 2;
+			// A distant overscan point must stay on its own side of the viewport.
+			// Reserve the point radius and the three-pixel damage border of WebLanes.
+			int margin = POINT_SIZE / 2 + 3;
+			long screen = rtl ? width - center : center;
+			screen = Math.max(Integer.MIN_VALUE + margin, Math.min(screen, Integer.MAX_VALUE - margin));
+			// arrange() mirrors RTL rectangles after layout. Encode its inverse in the int lane.
+			int x = (int) (rtl ? width - screen : screen);
 			setRect(item, x - POINT_SIZE / 2, y - POINT_SIZE / 2, POINT_SIZE, POINT_SIZE);
 		}
 	}
