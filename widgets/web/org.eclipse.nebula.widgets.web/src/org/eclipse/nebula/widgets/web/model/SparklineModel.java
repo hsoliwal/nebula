@@ -158,6 +158,13 @@ public class SparklineModel extends WebModel implements SparklineApi {
 		for (int i = 0; i < previousCount; i++) {
 			setRect(residentIds[i], 0, 0, 0, 0);
 		}
+		// Resizing or retiring points can shorten the range without a scrollTo call.
+		// Clamp before projection and never reuse a pending blit at a corrected offset.
+		long limit = Math.max(0L, logicalExtent() - viewLength());
+		if (scroll > limit) {
+			scroll = limit;
+			blit = 0;
+		}
 		project();
 		int n = residentCount();
 		if (residentIds.length < n) {
