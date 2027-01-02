@@ -278,6 +278,55 @@ public class SparklineModel_Test {
 		assertEquals(0, model.residentCount());
 	}
 
+	private static SparklineModel queuedCopy() {
+		SparklineModel model = new SparklineModel();
+		model.setLogicalCount(100);
+		model.layout(72, 40);
+		assertTrue(model.takeDamage(new int[4]));
+		model.scrollTo(12);
+		assertEquals(12L, model.scrollOffset());
+		return model;
+	}
+
+	private static void assertFullPublication(SparklineModel model, int width, int height) {
+		assertEquals(0, model.takeBlit());
+		int[] damage = new int[4];
+		assertTrue(model.takeDamage(damage));
+		org.junit.Assert.assertArrayEquals(new int[] { 0, 0, width, height }, damage);
+		assertFalse(model.takeDamage(new int[4]));
+	}
+
+	@Test
+	public void rtlRelayoutCancelsQueuedCopyAtUnchangedOffset() {
+		SparklineModel model = queuedCopy();
+		model.setRtl(true);
+		assertEquals(12L, model.scrollOffset());
+		assertFullPublication(model, 72, 40);
+	}
+
+	@Test
+	public void unclampedResizeCancelsQueuedCopyAndAllowsNextCleanCopy() {
+		SparklineModel model = queuedCopy();
+		model.layout(80, 40);
+		assertEquals(12L, model.scrollOffset());
+		assertFullPublication(model, 80, 40);
+		model.scrollTo(24);
+		assertEquals(-12, model.takeBlit());
+		int[] damage = new int[4];
+		assertTrue(model.takeDamage(damage));
+		org.junit.Assert.assertArrayEquals(new int[] { 68, 0, 12, 40 }, damage);
+	}
+
+	@Test
+	public void themeAndValueUpdatesCancelQueuedCopy() {
+		SparklineModel model = queuedCopy();
+		model.setDark(true);
+		assertFullPublication(model, 72, 40);
+		model.scrollTo(24);
+		model.setValue(5, 8);
+		assertFullPublication(model, 72, 40);
+	}
+
 	@Test
 	public void horizontalDamageBlitAndRtlFallback() {
 		SparklineModel model = new SparklineModel();
